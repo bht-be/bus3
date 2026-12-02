@@ -1,0 +1,659 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Bus</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/leaflet.css">
+<script src="/leaflet.js"></script>
+<style>
+:root{color-scheme:light;--bg:#F4F6FB;--panel:#FFFFFF;--panel2:#EEF2FA;--line:#DDE3F0;--tx:#141B34;--mu:#5F6B8A;--amber:#FFB800;--amber-d:#C77F00;--green:#19C37D;--r:18px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1240px;margin:0 auto;padding:0 18px}
+header{position:sticky;top:0;z-index:20;background:#FFFFFFeb;backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;gap:14px;height:60px}
+.logo{font-weight:700;font-size:19px;letter-spacing:-.01em}
+.logo b{color:var(--amber)}
+#st{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mu);font-weight:500}
+#rf{margin-left:12px;border:0;background:var(--panel2);color:var(--tx);border-radius:10px;height:30px;padding:0 12px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+#rf:active{opacity:.7}
+#st i{width:9px;height:9px;border-radius:50%;background:#555}
+#st.ok i{background:var(--green);animation:p 1.8s infinite}
+#st.err i{background:#E5484D}
+@keyframes p{0%{box-shadow:0 0 0 0 #19c37d88}70%{box-shadow:0 0 0 8px #19c37d00}100%{box-shadow:0 0 0 0 #19c37d00}}
+h2{font-size:22px;margin:26px 0 12px;letter-spacing:-.01em}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,.8fr);gap:16px;align-items:start}
+.mapbox{position:relative;border-radius:var(--r);overflow:hidden;border:1px solid var(--line)}
+#lmap{height:72vh;min-height:420px;background:#dfe6ea}
+#map{pointer-events:none}
+#map .pl{pointer-events:auto}
+#align{position:absolute;left:12px;bottom:22px;z-index:800;display:flex;gap:4px;align-items:center;background:#FFFFFFeb;border:1px solid var(--line);border-radius:12px;padding:4px;color:var(--mu);font-size:11.5px}
+#align button{border:0;background:var(--panel2);color:var(--tx);border-radius:8px;min-width:30px;height:28px;cursor:pointer;font-size:14px}
+#align span{padding:0 6px}
+.badge{z-index:800;position:absolute;top:12px;left:12px;background:#FFFFFFeb;border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13px;font-weight:600}
+.route-g{fill:none;stroke:#fff!important;stroke-width:8px;opacity:.92;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+.route-l{fill:none;stroke-width:4px;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+.rt{transition:opacity .25s}
+.town{fill:#0A0F1F;font:700 15px Poppins,sans-serif;paint-order:stroke;stroke:#fff;stroke-width:4px}
+.townd{fill:#0A0F1F;stroke:#fff;stroke-width:3px}
+#map .town,#map .townd{display:none!important}   /* noms des villes + ronds noirs masqués */
+.pl-hit{fill:transparent;cursor:pointer}
+.pl-dot{fill:#fff;stroke:#0A0F1F;stroke-width:1.6;r:4.5}
+.pl:hover .pl-dot{fill:var(--amber);r:5.6}
+.pl.on .pl-dot{fill:var(--amber);stroke:#fff;stroke-width:2}
+.ring{fill:#ffb80030;stroke:var(--amber);stroke-width:2.2}
+.bus{transition:transform 5s linear,opacity .25s}
+.bus circle{stroke:#fff;stroke-width:2.5}
+.bus text{fill:#fff;font:700 13px Poppins,sans-serif;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.arr path{stroke:#fff;stroke-width:1.8;stroke-linejoin:round}
+.arr{transition:transform .6s}
+.arr.soft{opacity:.5}
+.bus.offline circle,.bus.idle circle{fill:#8E98AC!important}
+.bus.offline{opacity:.85}
+.bus.offline .arr,.bus.idle .arr{display:none}
+.bus.merged circle,.bus.merged text{opacity:0}
+.merge circle{fill:var(--green);stroke:#fff;stroke-width:3;filter:drop-shadow(0 0 8px #19c37dcc)}
+.merge text{fill:#fff;font:800 12px Poppins,sans-serif;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.off{opacity:.12!important}
+.hide{display:none!important}
+#hs{margin-top:12px}
+.hsb{width:100%;text-align:left;border:1px solid var(--line);border-radius:12px;padding:11px 14px;background:var(--panel2);color:var(--tx);font:600 13.5px Poppins,sans-serif;cursor:pointer}
+#hs .tw{margin-top:8px}
+tr.hsrow{cursor:pointer}
+#all{margin-top:12px;width:100%;border:0;border-radius:12px;padding:11px;background:var(--amber);color:#0A0F1F;font:600 13.5px Poppins,sans-serif;cursor:pointer}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+#stop h3{margin:0 0 8px;font-size:17px}
+#stop p{margin:8px 0 0;color:var(--mu);font-size:13px}
+.bi{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
+.bi .eta{font-size:16px;font-weight:700;min-width:64px}
+.bi .s{color:var(--mu)}
+.bi .m{margin-left:auto;text-align:right;line-height:1.35}
+#appr h4{margin:12px 0 2px;font-size:13px;color:var(--mu);font-weight:600}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 9px;border-radius:8px;color:#fff;font-weight:700;font-size:12.5px}
+#sum{margin:0 0 8px;color:var(--mu);font-size:13px}
+#sum b{color:var(--tx)}
+.tw{overflow-x:auto}
+table{width:100%;min-width:680px;border-collapse:separate;border-spacing:0 6px}
+th{text-align:left;font-size:12.5px;font-weight:600;color:var(--mu);padding:4px 14px}
+td{background:var(--panel2);padding:12px 14px;font-size:14px;vertical-align:middle}
+td:first-child{border-radius:12px 0 0 12px}td:last-child{border-radius:0 12px 12px 0}
+tr[data-l]{cursor:pointer}
+tr[data-l]:hover td{background:#E3EAF8}
+tr.on td{background:#FFF1CC;box-shadow:inset 0 1px 0 var(--amber),inset 0 -1px 0 var(--amber)}
+td .chip{min-width:44px;height:28px;font-size:14px}
+.nx{font-size:20px;font-weight:700;color:var(--amber-d);font-variant-numeric:tabular-nums}
+.nxto{display:block;color:var(--mu);font-size:11.5px}
+.none{color:#8793B0}
+.then{font-variant-numeric:tabular-nums;color:#3A4666}
+.s{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.s-now{background:var(--green);color:#fff}.s-soon{background:var(--amber);color:#0A0F1F}.s-plan{background:#DCE7FF;color:#2A4A8A}.s-none{background:#E6EAF3;color:#6A7898}
+.gps{font-weight:700}.gps::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--green)}
+.gps.z{color:#8793B0}.gps.z::before{background:#B6BED2}
+#msg{margin:12px 0 40px;color:var(--mu);font-size:12.5px;line-height:1.6}
+@media(max-width:900px){.grid{grid-template-columns:1fr}th:nth-child(4),td:nth-child(4){display:none}table{min-width:560px}}
+</style>
+</head>
+<body>
+<header><div class="wrap"><div class="logo"><b>Bus</b></div><div id="st"><i></i><span>Connexion…</span></div><button id="rf" title="Actualiser la page">⟳ Actualiser</button></div></header>
+<pre id="dbg" style="display:none;margin:0;padding:10px 14px;background:#000;color:#9fe;font:11px/1.5 monospace;white-space:pre-wrap;max-height:40vh;overflow:auto"></pre>
+<main class="wrap">
+  <h2>Bus en direct</h2>
+  <div class="grid">
+    <div class="mapbox"><div id="lmap"></div><svg id="map" viewBox="0 0 1000 900" preserveAspectRatio="none" style="display:none"></svg><div class="badge" id="count">0 bus</div><div id="align"></div></div>
+    <div class="panel" id="stop"><h3>Touchez un arrêt</h3><p>Les lignes qui passent et les bus en ligne apparaissent ici.</p></div>
+  </div>
+  <h2>Horaires des départs</h2>
+  <div class="panel"><p id="sum"></p><div class="tw" id="tbl"></div><div id="hs"></div></div>
+  <p id="msg"></p>
+</main>
+
+<script>
+(() => {
+  'use strict';
+  const SRC = 'https://tarikgo.somayar.com/';
+  const EVERY = 5000;
+  const HIDE = ['L99'];                      // lignes retirées de l'application (carte, bus, arrêts, horaires)
+  let curStop = null;                        // arrêt actuellement touché
+  let selLines = null;                       // lignes de l'arrêt choisi (null = tout afficher)
+  const MERGE = false;                       // true = bus superposés regroupés en rond vert; false = chaque bus seul, comme TarikGo                       // actualisation en ms
+  const PROXIES = [                          // 0) serveur local (server.py)  1) direct  2) et 3) relais CORS
+    u => '/s',
+    u => u,
+    u => 'https://corsproxy.io/?url=' + encodeURIComponent(u),
+    u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u)
+  ];
+  const META = {
+    L1: ['Mosquée Al Fath', 'Gare Mohammedia'], L2: ['Bouznika', 'Gare Mohammedia'], L3: ['Bouznika', 'Gare Mohammedia'],
+    L4: ['Benslimane Felline', 'Cherrat'], L5: ['Souk Had Frid', 'Ain Tizgha'], L6: ['Commune Benslimane', 'Fedalat'],
+    L7: ['Oasis', 'Nejmat Benslimane'], L99: ['Commune Benslimane', 'Pont Blondin']
+  };
+
+  const $ = s => document.querySelector(s);
+  const setHTML = (sel, h) => { const e = $(sel); if (e && e._h !== h) { e._h = h; e.innerHTML = h; } };
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (t, a = {}) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const natural = (a, b) => a.localeCompare(b, 'fr', { numeric: true });
+
+  const map = $('#map');
+  if (!window.L) { document.body.insertAdjacentHTML('afterbegin', '<p style="padding:20px">Connexion Internet requise pour charger la carte OpenStreetMap (Leaflet).</p>'); return; }
+
+  /* ---------- fond OpenStreetMap : on cale la carte SVG de TarikGo sur la vraie carte ---------- */
+  const S0 = 118225, LON0 = -7.1214 * Math.PI / 180, MY0 = 0.62357, X0 = 631.8, Y0 = 640.4;   // point d'ancrage : Benslimane
+  let geo = { x: 0, y: 0, s: 1 }, K = 1;
+  try { Object.assign(geo, JSON.parse(localStorage.getItem('tg-geo') || '{}')); } catch (e) {}
+  const toLL = (x, y) => {
+    const S = S0 * geo.s, lon = LON0 + (x - X0 - geo.x) / S, my = MY0 - (y - Y0 - geo.y) / S;
+    return [Math.atan(Math.sinh(my)) * 180 / Math.PI, lon * 180 / Math.PI];
+  };
+  const bnds = () => L.latLngBounds(toLL(0, 900), toLL(1000, 0));
+  const lm = L.map('lmap', { zoomSnap: 0.25, maxZoom: 18 });
+  lm.zoomControl.setPosition('topright');   // boutons + / − à droite (ne gênent plus le badge à gauche)
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(lm);
+  lm.fitBounds(L.latLngBounds(toLL(60, 700), toLL(700, 140)));
+  const ovl = L.svgOverlay(map, bnds()).addTo(lm);
+  map.style.display = '';
+  let lastK = -1, rq = 0, FB = 1;
+  function rescale(force) {                       // garde les bus / arrêts à taille constante quand on zoome
+    const px = 256 * Math.pow(2, lm.getZoom()) / (2 * Math.PI);
+    K = Math.min(3, Math.max(.3, S0 * geo.s / px));
+    if (!force && Math.abs(K - lastK) < 0.003) return;
+    lastK = K;
+    const z = lm.getZoom();
+    FB = Math.min(1.15, Math.max(.4, Math.pow(2, (z - 13) * .45)));       // dézoomé = ronds plus petits, zoomé = taille normale
+    const sc = 'scale(' + (K * FB).toFixed(3) + ')', scp = 'scale(' + (K * Math.max(FB, .65)).toFixed(3) + ')';
+    map.querySelectorAll('.pl').forEach(p => p.setAttribute('transform', (p.dataset.t || '') + ' ' + scp));
+    buses.forEach(b => b.inner.setAttribute('transform', sc));
+    map.querySelectorAll('.town').forEach(t => { t.style.fontSize = (15 * K) + 'px'; });
+  }
+  lm.on('zoom', () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; rescale(); }); });
+  const al = $('#align');
+  al.innerHTML = '<button data-a="l" title="Décaler à gauche">◀</button><button data-a="u" title="Monter">▲</button><button data-a="d" title="Descendre">▼</button><button data-a="r" title="Décaler à droite">▶</button><button data-a="+" title="Agrandir les lignes">＋</button><button data-a="-" title="Rétrécir les lignes">－</button><button data-a="snap" title="Recaler les lignes sur les routes">⟳</button><span id="gv"></span><span id="sn"></span>';
+  const showGeo = () => { $('#gv').textContent = `Aligner ${geo.x} ${geo.y} ×${geo.s.toFixed(3)}`; };
+  al.addEventListener('click', e => {
+    const a = e.target.dataset.a; if (!a) return;
+    if (a === 'snap') { snapRoutes(true); return; }
+    const st = 3;
+    if (a === 'l') geo.x += st; if (a === 'r') geo.x -= st; if (a === 'u') geo.y += st; if (a === 'd') geo.y -= st;
+    if (a === '+') geo.s *= .99; if (a === '-') geo.s *= 1.01;
+    ovl.setBounds(bnds()); rescale(true); showGeo(); applySnap();
+    try { localStorage.setItem('tg-geo', JSON.stringify(geo)); } catch (err) {}
+  });
+  showGeo();
+  let settled = false, warm = [], t0 = Date.now(), layer = null, ov = null, ready = false, pi = 0, hl = null, last = null;
+  const buses = [];                          // {el, arr, l, x, y, h, sure}
+  const color = {};
+
+  /* ---------- récupération ---------- */
+  async function getHTML() {
+    const url = SRC + '?t=' + Date.now();
+    const errs = [];
+    for (let k = 0; k < PROXIES.length; k++) {
+      const i = (pi + k) % PROXIES.length;
+      const name = ['serveur local', 'direct', 'relais 1', 'relais 2'][i];
+      try {
+        const r = await fetch(PROXIES[i](url), { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const t = await r.text();
+        if (!t.includes('id="map"')) throw new Error('page sans carte');
+        pi = i; return { html: t, via: name };
+      } catch (e) { errs.push(name + ' : ' + (e.message === 'Failed to fetch' ? 'bloqué (CORS/réseau)' : e.message)); }
+    }
+    throw new Error(errs.join(' | '));
+  }
+
+  function parse(doc) {
+    const m = doc.querySelector('#map');
+    const out = { m, buses: [], deps: [] };
+    doc.querySelectorAll('#buses .bus').forEach(g => {
+      const t = /translate\(\s*(-?[\d.]+)(?:px)?[\s,]+(-?[\d.]+)/.exec(g.getAttribute('style') || '');
+      const tx = g.querySelector('.bus-l') || g.querySelector('text');
+      const lbl = tx ? tx.textContent.trim() : 'x';          // pas de numéro affiché = bus hors service (gris)
+      if (t) out.buses.push({ l: lbl ? (g.dataset.l || '') : '', x: +t[1], y: +t[2], fill: (g.querySelector('circle') || g).getAttribute('fill') });
+    });
+    doc.querySelectorAll('#deps .dep').forEach(d => {
+      const ch = d.querySelector('.chip');
+      if (!ch) return;
+      const t = (d.querySelector('.t') || {}).textContent || '';
+      out.deps.push({ l: ch.textContent.trim(), to: ((d.querySelector('.to') || {}).textContent || '').trim(), t: t.trim(),
+        m: /approche/i.test(t) ? 0 : +((/(\d+)\s*min/.exec(t) || [, 999])[1]) });
+    });
+    return out;
+  }
+
+  /* ---------- carte : géométrie reprise de la page source ---------- */
+  function initMap(m) {
+    [...m.children].forEach(ch => { if (ch.id !== 'buses') map.appendChild(document.importNode(ch, true)); });
+    map.querySelectorAll('.rt').forEach(r => { if (HIDE.includes(r.dataset.l)) r.remove(); });
+    map.querySelectorAll('.pl').forEach(p => {
+      const ls = (p.dataset.lines || '').split(' ').filter(Boolean), k = ls.filter(l => !HIDE.includes(l));
+      if (ls.length && !k.length) p.remove(); else if (k.length !== ls.length) p.dataset.lines = k.join(' ');
+    });
+    map.querySelectorAll('.rt').forEach(r => {
+      r.classList.remove('dim');
+      color[r.dataset.l] = (r.querySelector('.route-l') || r).getAttribute('stroke');
+    });
+    map.querySelectorAll('.pl').forEach(p => { p.classList.remove('sel'); const s = p.querySelector('.sel-ring'); if (s) s.remove(); });
+    layer = mk('g'); ov = mk('g');
+    map.appendChild(layer); map.appendChild(ov);
+    ready = true;
+    map.querySelectorAll('.pl').forEach(p => { p.dataset.t = p.getAttribute('transform'); });
+    rescale(true);
+    snapRoutes(false);
+  }
+
+  const route = {};
+  function tangent(l, x, y) {
+    const p = route[l] !== undefined ? route[l] : (route[l] = map.querySelector(`.rt[data-l="${l}"] .route-l`));
+    if (!p) return 0;
+    const L = p.getTotalLength(); let best = 0, bd = Infinity;
+    for (let i = 0; i <= 120; i++) { const q = p.getPointAtLength(L * i / 120), d = (q.x - x) ** 2 + (q.y - y) ** 2; if (d < bd) { bd = d; best = L * i / 120; } }
+    const a = p.getPointAtLength(Math.max(0, best - 4)), b = p.getPointAtLength(Math.min(L, best + 4));
+    return Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  }
+
+  /* ---------- recalage des lignes sur les vraies routes (OSRM map-matching) ----------
+     Les lignes TarikGo sont dessinées « à la main » : elles ne suivent pas exactement les routes OSM.
+     On échantillonne chaque ligne, on la colle sur le réseau routier, puis on remplace le tracé.
+     Les bus, les arrêts et les horaires ne changent pas : seule la géométrie des lignes est corrigée. */
+  const SNAP_KEY = 'tg-snap-v1', MAXSNAP = 5;      // MAXSNAP en unités SVG (1 unité ≈ 45 m)
+  const snapped = [], orig = new Map();
+  let snapCache = {}, snapRun = 0;
+  try { snapCache = JSON.parse(localStorage.getItem(SNAP_KEY) || '{}'); } catch (e) {}
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const hash = t => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return h; };
+  const isPoly = e => e.tagName.toLowerCase() === 'polyline';
+  const geomOf = e => (isPoly(e) ? e.getAttribute('points') : e.getAttribute('d')) || '';
+  const putGeom = (e, v) => e.setAttribute(isPoly(e) ? 'points' : 'd', v);
+  const toXY = (lat, lon) => {
+    const S = S0 * geo.s, my = Math.asinh(Math.tan(lat * Math.PI / 180));
+    return [(lon * Math.PI / 180 - LON0) * S + X0 + geo.x, (MY0 - my) * S + Y0 + geo.y];
+  };
+  function projectOn(pts, x, y) {
+    let bd = Infinity, bx = x, by = y;
+    for (let i = 1; i < pts.length; i++) {
+      const ax = pts[i - 1][0], ay = pts[i - 1][1], dx = pts[i][0] - ax, dy = pts[i][1] - ay, l2 = dx * dx + dy * dy;
+      let t = l2 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+      const px = ax + t * dx, py = ay + t * dy, d = (px - x) ** 2 + (py - y) ** 2;
+      if (d < bd) { bd = d; bx = px; by = py; }
+    }
+    return { x: bx, y: by, d: Math.sqrt(bd) };
+  }
+  function snapTo(lines, x, y) {                   // point -> point le plus proche sur la ligne recalée
+    let best = null;
+    snapped.forEach(s => { if (!lines.includes(s.l) || s.pts.length < 2) return; const r = projectOn(s.pts, x, y); if (!best || r.d < best.d) best = r; });
+    return best && best.d < MAXSNAP ? best : { x, y };
+  }
+  function simplify(pts, tol) {                   // Douglas-Peucker
+    if (pts.length < 3) return pts;
+    const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+    const st = [[0, pts.length - 1]];
+    while (st.length) {
+      const [a, b] = st.pop(); let md = 0, mi = -1;
+      for (let i = a + 1; i < b; i++) { const d = projectOn([pts[a], pts[b]], pts[i][0], pts[i][1]).d; if (d > md) { md = d; mi = i; } }
+      if (mi >= 0 && md > tol) { keep[mi] = 1; st.push([a, mi], [mi, b]); }
+    }
+    return pts.filter((_, i) => keep[i]);
+  }
+  function applySnap() {
+    for (const k in rcache) delete rcache[k];
+    snapped.forEach(s => {
+      s.pts = simplify(s.ll.map(q => toXY(q[0], q[1])), 0.06);
+      const v = s.pts.map(p => p[0].toFixed(2) + (isPoly(s.el) ? ',' : ' ') + p[1].toFixed(2));
+      const g = isPoly(s.el) ? v.join(' ') : 'M' + v.join('L');
+      putGeom(s.el, g); s.halos.forEach(h => putGeom(h, g));
+    });
+    map.querySelectorAll('.pl').forEach(p => {     // arrêts recollés sur leur ligne
+      if (p.dataset.t0 === undefined) p.dataset.t0 = p.dataset.t || '';
+      const m = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(p.dataset.t0);
+      if (!m) return;
+      const r = snapTo((p.dataset.lines || '').split(' ').filter(Boolean), +m[1], +m[2]);
+      p.dataset.t = 'translate(' + r.x.toFixed(2) + ' ' + r.y.toFixed(2) + ')';
+    });
+    rescale(true);
+  }
+  async function osrmMatch(ll) {
+    const c = ll.map(q => q[1].toFixed(5) + ',' + q[0].toFixed(5)).join(';');
+    const rad = ll.map(() => 70).join(';');
+    const u = 'https://router.project-osrm.org/match/v1/driving/' + c + '?geometries=geojson&overview=full&gaps=ignore&tidy=true&radiuses=' + rad;
+    for (let a = 0; a < 3; a++) {
+      try {
+        const r = await fetch(u);
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json();
+        if (j.code !== 'Ok' || !j.matchings || !j.matchings.length) throw new Error(j.code || 'vide');
+        const out = [];
+        j.matchings.forEach(m => m.geometry.coordinates.forEach(k => out.push([k[1], k[0]])));
+        return out;
+      } catch (e) { if (a === 2) throw e; await sleep(2500); }
+    }
+  }
+  async function snapRoutes(force) {
+    const run = ++snapRun, sn = $('#sn');
+    if (force) { orig.forEach((v, e) => putGeom(e, v)); snapped.length = 0; snapCache = {}; try { localStorage.removeItem(SNAP_KEY); } catch (e) {} applySnap(); }
+    const els = [...map.querySelectorAll('.rt .route-l')];
+    let partial = false;
+    for (let i = 0; i < els.length; i++) {
+      if (run !== snapRun) return;
+      const el = els[i], rt = el.closest('.rt'), l = rt.dataset.l;
+      const ls = [...rt.querySelectorAll('.route-l')], gs = [...rt.querySelectorAll('.route-g')];
+      const halos = gs[ls.indexOf(el)] ? [gs[ls.indexOf(el)]] : (ls.length === 1 ? gs : []);
+      if (!orig.has(el)) orig.set(el, geomOf(el));
+      halos.forEach(h => { if (!orig.has(h)) orig.set(h, geomOf(h)); });
+      const o = orig.get(el), key = l + '|' + i + '|' + o.length + '|' + hash(o);
+      let ll = snapCache[key];
+      if (!ll) {
+        sn.textContent = 'Recalage ' + (i + 1) + '/' + els.length + '…';
+        const L = el.getTotalLength(), n = Math.max(2, Math.ceil(L / 2.5) + 1), pts = [];   // un point tous les ~110 m
+        for (let k = 0; k < n; k++) { const q = el.getPointAtLength(L * k / (n - 1)); pts.push(toLL(q.x, q.y)); }
+        ll = []; let bad = 0;
+        for (let s = 0; s < pts.length - 1; s += 78) {
+          const ch = pts.slice(s, s + 80); if (ch.length < 2) break;
+          let seg; try { seg = await osrmMatch(ch); } catch (e) { seg = ch; bad++; }
+          if (run !== snapRun) return;
+          seg.forEach(q => { const p = ll[ll.length - 1]; if (!p || Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 1e-6) ll.push(q); });
+          await sleep(1100);
+        }
+        if (bad) partial = true;
+        else { snapCache[key] = ll.map(q => [+q[0].toFixed(5), +q[1].toFixed(5)]); try { localStorage.setItem(SNAP_KEY, JSON.stringify(snapCache)); } catch (e) {} }
+      }
+      const ex = snapped.findIndex(x => x.el === el); if (ex >= 0) snapped.splice(ex, 1);
+      snapped.push({ l, el, halos, ll, pts: [] });
+      applySnap();
+    }
+    sn.textContent = partial ? 'Recalage partiel (réseau)' : '';
+  }
+
+  /* ---------- arrêt touché : distance, temps restant et vitesse de chaque bus ---------- */
+  const rcache = {};
+  const mpu = () => 6378137 / (S0 * geo.s) * Math.cos(toLL(X0, Y0)[0] * Math.PI / 180);   // mètres par unité SVG
+  function routeOf(l) {
+    if (rcache[l]) return rcache[l];
+    let pts = null;
+    const sn = snapped.filter(x => x.l === l && x.pts.length > 1).sort((a, b) => b.pts.length - a.pts.length)[0];
+    if (sn) pts = sn.pts;
+    else {
+      const el = map.querySelector('.rt[data-l="' + l + '"] .route-l');
+      if (el && el.getTotalLength) {
+        const L = el.getTotalLength(), n = Math.max(2, Math.ceil(L / 1.5) + 1); pts = [];
+        for (let k = 0; k < n; k++) { const q = el.getPointAtLength(L * k / (n - 1)); pts.push([q.x, q.y]); }
+      }
+    }
+    if (!pts || pts.length < 2) return null;
+    const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    return (rcache[l] = { pts, cum });
+  }
+  function arcPos(R, x, y) {                        // position (distance depuis le début de la ligne) + angle local
+    let bd = Infinity, bs = 0, ba = 0;
+    for (let i = 1; i < R.pts.length; i++) {
+      const ax = R.pts[i - 1][0], ay = R.pts[i - 1][1], dx = R.pts[i][0] - ax, dy = R.pts[i][1] - ay, l2 = dx * dx + dy * dy;
+      let t = l2 ? ((x - ax) * dx + (y - ay) * dy) / l2 : 0; t = Math.max(0, Math.min(1, t));
+      const d = (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2;
+      if (d < bd) { bd = d; bs = R.cum[i - 1] + t * Math.sqrt(l2); ba = Math.atan2(dy, dx) * 180 / Math.PI; }
+    }
+    return { s: bs, d: Math.sqrt(bd), a: ba };
+  }
+  function speedOf(b) {                              // km/h, mesuré sur les ~45 dernières secondes
+    const h = b.hist || [];
+    if (!h.length) return null;
+    const age = (Date.now() - h[0].t) / 1000;
+    if (age < 8) return null;
+    let d = 0; for (let i = 1; i < h.length; i++) d += Math.hypot(h[i].x - h[i - 1].x, h[i].y - h[i - 1].y);
+    return d * mpu() / age * 3.6;
+  }
+  function approachHTML(p) {
+    const ls = (p.dataset.lines || '').split(' ').filter(Boolean);
+    const m = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(p.dataset.t || p.dataset.t0 || '');
+    if (!m) return '';
+    const sx = +m[1], sy = +m[2], k = mpu(), rows = [];
+    buses.forEach(b => {
+      if (!b.l || b.off || !ls.includes(b.l)) return;
+      const R = routeOf(b.l); if (!R) return;
+      const st = arcPos(R, sx, sy), bp = arcPos(R, b.x, b.y);
+      if (bp.d > MAXSNAP * 2) return;
+      const v = speedOf(b);
+      if (!b.sure) { rows.push({ b, eta: 1e9, html: rowHTML(b, null, null, v, 'sens en cours de détection…') }); return; }
+      const diff = ((b.h - bp.a + 540) % 360) - 180, fwd = Math.abs(diff) < 90;
+      const du = fwd ? st.s - bp.s : bp.s - st.s;
+      if (du < -0.25) return;                         // déjà passé l'arrêt
+      const km = Math.max(0, du) * k / 1000, est = v === null || v < 5, eta = km / (est ? 15 : v) * 60;
+      rows.push({ b, eta, html: rowHTML(b, eta, km, v, est ? 'estimation' : '') });
+    });
+    rows.sort((a, c) => a.eta - c.eta);
+    if (!rows.length) return '<h4>Bus en approche</h4><p>Aucun bus en approche pour l\'instant.</p>';
+    return '<h4>Bus en approche</h4>' + rows.map(r => r.html).join('');
+  }
+  function rowHTML(b, eta, km, v, note) {
+    const col = color[b.l] || '#4F8CFF';
+    const e = eta === null ? '—' : km < 0.05 ? 'Arrive' : (eta < 1 ? '< 1 min' : (note ? '~' : '') + Math.round(eta) + ' min');
+    const d = km === null ? '' : (km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km');
+    const sp = v === null ? 'vitesse …' : Math.round(v) + ' km/h';
+    return '<div class="bi"><span class="chip" style="background:' + esc(col) + '">' + esc(b.l) + '</span><span class="eta">' + e + '</span>' +
+      '<span class="m"><span class="s">' + (d ? d + ' · ' : '') + sp + '</span>' + (note ? '<br><span class="s">' + esc(note) + '</span>' : '') + '</span></div>';
+  }
+  function stopHTML(p) {
+    const ls = (p.dataset.lines || '').split(' ').filter(Boolean).sort(natural);
+    const nb = buses.filter(b => ls.includes(b.l) && !b.off).length;
+    return `<h3>${esc(p.getAttribute('aria-label') || 'Arrêt')}</h3>
+      <div class="chips">${ls.map(l => `<span class="chip" style="background:${esc(color[l] || '#4F8CFF')}">${esc(l)}</span>`).join('')}</div>
+      <p>${nb} bus en ligne sur ${ls.length > 1 ? 'ces lignes' : 'cette ligne'} en ce moment.</p>
+      <div id="appr">${approachHTML(p)}</div>
+      <button id="all">Afficher toutes les lignes</button>`;
+  }
+  function renderStop() { if (curStop) $('#stop').innerHTML = stopHTML(curStop); }
+  function liveStop() { if (curStop) setHTML('#appr', approachHTML(curStop)); }
+
+  /* ---------- bus hors service : bouton + tableau ---------- */
+  let hsOpen = false;
+  function hsHTML() {
+    const sv = buses.filter(b => !b.l && !b.off), off = buses.filter(b => b.off);
+    let h = `<button class="hsb" id="hsb">${hsOpen ? '▾' : '▸'} Bus hors service (${sv.length})${off.length ? ' · ' + off.length + ' hors ligne' : ''}</button>`;
+    if (!hsOpen) return h;
+    const k = mpu(), st = [...map.querySelectorAll('.pl')].map(p => {
+      const m = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(p.dataset.t0 || p.dataset.t || '');
+      return m ? { n: p.getAttribute('aria-label') || 'Arrêt', x: +m[1], y: +m[2] } : null;
+    }).filter(Boolean);
+    const near = b => {
+      let best = null, bd = Infinity;
+      st.forEach(q => { const d = Math.hypot(q.x - b.x, q.y - b.y); if (d < bd) { bd = d; best = q; } });
+      if (!best) return '—';
+      const m = bd * k;
+      return esc(best.n) + ' <span class="s">(' + (m < 1000 ? Math.max(10, Math.round(m / 10) * 10) + ' m' : (m / 1000).toFixed(1) + ' km') + ')</span>';
+    };
+    const all = sv.concat(off);
+    if (!all.length) return h + '<p style="margin:8px 0 0;color:var(--mu);font-size:13px">Aucun bus hors service pour l\'instant.</p>';
+    const rows = all.map((b, i) => {
+      const v = b.off ? null : speedOf(b);
+      const etat = b.off ? 'Hors ligne depuis ' + b.since.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (b.l ? ' (' + esc(b.l) + ')' : '') : 'Hors service';
+      return `<tr><td>${i + 1}</td><td>${etat}</td><td>${near(b)}</td><td>${v === null ? '—' : Math.round(v) + ' km/h'}</td></tr>`;
+    }).join('');
+    return h + `<div class="tw"><table><thead><tr><th>#</th><th>État</th><th>Près de l'arrêt</th><th>Vitesse</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  const hsRender = () => setHTML('#hs', hsHTML());
+  $('#hs').addEventListener('click', e => { if (e.target.closest('#hsb')) { hsOpen = !hsOpen; hsRender(); } });
+  $('#tbl').addEventListener('click', e => {
+    if (!e.target.closest('tr[data-hs]')) return;
+    hsOpen = !hsOpen; hsRender(); $('#hs').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+
+  /* ---------- bus : suivi, flèches, fusion ---------- */
+  const fillOf = n => n.l ? (color[n.l] || n.fill || '#4F8CFF') : '#8E98AC';
+  function syncBuses(list) {
+    list = list.filter(n => !HIDE.includes(n.l));
+    const used = new Set(), old = buses.splice(0);
+    list.forEach(n => {
+      let bi = -1, bd = 1600;
+      old.forEach((o, i) => { if (used.has(i) || o.l !== n.l) return; const d = (o.x - n.x) ** 2 + (o.y - n.y) ** 2; if (d < bd) { bd = d; bi = i; } });
+      let b;
+      if (bi >= 0) {
+        used.add(bi); b = old[bi]; b.off = false;
+        if (bd > 1) { b.h = Math.atan2(n.y - b.y, n.x - b.x) * 180 / Math.PI; b.sure = true; }
+        b.x = n.x; b.y = n.y;
+      } else {
+        const el = mk('g', { class: 'bus', 'data-l': n.l });
+        const inner = mk('g', { transform: 'scale(' + (K * FB).toFixed(3) + ')' });
+        inner.appendChild(mk('circle', { r: 12, fill: fillOf(n) }));
+        const t = mk('text'); t.textContent = !n.l ? '' : n.l.replace(/^\D+/, ''); inner.appendChild(t);
+        const arr = mk('g', { class: 'arr soft' });
+        arr.appendChild(mk('path', { d: 'M24 0L14.5 -6.8L14.5 6.8Z', fill: fillOf(n) }));
+        inner.appendChild(arr); el.appendChild(inner); el.style.transition = 'none'; layer.appendChild(el);
+        requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = ''; }));
+        b = { el, inner, arr, l: n.l, x: n.x, y: n.y, h: tangent(n.l, n.x, n.y), sure: false };
+      }
+      buses.push(b);
+      const now = Date.now(), lh = b.hist && b.hist[b.hist.length - 1];
+      if (!b.hist) b.hist = [];
+      if (!lh || lh.x !== b.x || lh.y !== b.y) b.hist.push({ t: now, x: b.x, y: b.y });
+      while (b.hist.length > 1 && now - b.hist[0].t > 45000) b.hist.shift();
+    });
+    old.forEach((o, i) => {                  // bus disparu du flux GPS : il reste en gris à sa dernière position (30 min)
+      if (used.has(i)) return;
+      if (!o.off) { o.off = true; o.since = new Date(); }
+      if (Date.now() - o.since.getTime() > 30 * 60000) { o.el.remove(); return; }
+      buses.push(o);
+    });
+
+    buses.forEach(b => {
+      const sp = snapTo([b.l], b.x, b.y); b.el.style.transform = `translate(${sp.x}px,${sp.y}px)`;
+      b.arr.setAttribute('transform', `rotate(${b.h.toFixed(0)})`);
+      b.arr.classList.toggle('soft', !b.sure);
+      b.el.classList.toggle('offline', !!b.off);
+      b.el.classList.toggle('idle', !b.l);
+      let ti = b.el.querySelector('title'); if (!ti) { ti = mk('title'); b.el.appendChild(ti); }
+      ti.textContent = b.off ? 'Hors ligne depuis ' + b.since.toLocaleTimeString('fr-FR') + ' (ligne ' + b.l + ')' : (b.l ? 'Ligne ' + b.l : 'Hors service');
+    });
+    paint(); liveStop(); hsRender();
+  }
+
+  function paint() {
+    // bus superposés -> un rond vert avec les deux numéros
+    const par = buses.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i]));
+    for (let i = 0; i < buses.length; i++) for (let j = i + 1; j < buses.length; j++)
+      if (Math.hypot(buses[i].x - buses[j].x, buses[i].y - buses[j].y) < 19) par[f(i)] = f(j);
+    const gr = {}; buses.forEach((b, i) => (gr[f(i)] = gr[f(i)] || []).push(b));
+    buses.forEach(b => b.el.classList.remove('merged'));
+    ov.replaceChildren();
+    Object.values(gr).forEach(g => {
+      if (!MERGE || g.length < 2) return;
+      g.forEach(b => b.el.classList.add('merged'));
+      const cx = g.reduce((s, b) => s + b.x, 0) / g.length, cy = g.reduce((s, b) => s + b.y, 0) / g.length;
+      const codes = [...new Set(g.map(b => b.l))].sort(natural), nums = codes.map(c => c.replace(/^\D+/, ''));
+      const label = nums.length > 1 ? nums.join('·') : nums[0] + '×' + g.length;
+      const el = mk('g', { class: 'merge' + (hl && !codes.includes(hl) ? ' off' : ''), transform: `translate(${cx.toFixed(1)} ${cy.toFixed(1)})` });
+      el.appendChild(mk('circle', { r: label.length > 6 ? 19 : 16 }));
+      const t = mk('text', { style: `font-size:${label.length > 6 ? 9 : label.length > 3 ? 11 : 13}px` }); t.textContent = label; el.appendChild(t);
+      const ti = mk('title'); ti.textContent = 'Lignes ' + codes.join(' + '); el.appendChild(ti);
+      ov.appendChild(el);
+    });
+    // une ligne choisie (tableau) ou les lignes d'un arrêt choisi : on ne garde QUE celles-là sur la carte
+    const vis = hl ? [hl] : selLines;
+    buses.forEach(b => b.el.classList.toggle('hide', !!vis && !vis.includes(b.l)));
+    map.querySelectorAll('.rt').forEach(r => r.classList.toggle('hide', !!vis && !vis.includes(r.dataset.l)));
+    map.querySelectorAll('.pl').forEach(p => p.classList.toggle('hide', !!vis && !(p.dataset.lines || '').split(' ').some(l => vis.includes(l))));
+    const on = buses.filter(b => !b.off && b.l).length, offn = buses.length - on;
+    $('#count').textContent = on + ' bus en ligne' + (offn ? ', ' + offn + ' hors service' : '');
+  }
+
+  /* ---------- tableau L1 -> L7 ---------- */
+  function table(deps) {
+    deps = deps.filter(x => !HIDE.includes(x.l));
+    const rows = new Map();
+    Object.entries(META).forEach(([c, m]) => rows.set(c, { c, ends: `${m[0]} ⇄ ${m[1]}`, d: [] }));
+    deps.forEach(d => { if (!rows.has(d.l)) rows.set(d.l, { c: d.l, ends: 'Vers ' + d.to, d: [] }); rows.get(d.l).d.push(d); });
+    const live = {}; buses.forEach(b => { if (!b.off) live[b.l] = (live[b.l] || 0) + 1; });
+    const list = [...rows.values()].sort((a, b) => natural(a.c, b.c));
+    let active = 0;
+    const body = list.map(r => {
+      r.d.sort((a, b) => a.m - b.m);
+      const n = r.d[0], more = r.d.slice(1, 3).map(x => x.t).join('  ·  ');
+      if (n) active++;
+      const s = !n ? ['s-none', 'Pas de départ proche'] : n.m <= 2 ? ['s-now', 'Imminent'] : n.m <= 10 ? ['s-soon', 'Bientôt'] : ['s-plan', 'Prévu'];
+      const c = live[r.c] || 0;
+      return `<tr data-l="${esc(r.c)}" class="${hl === r.c ? 'on' : ''}">
+        <td><span class="chip" style="background:${esc(color[r.c] || '#4F8CFF')}">${esc(r.c)}</span></td>
+        <td>${esc(r.ends)}</td>
+        <td>${n ? `<span class="nx">${esc(n.t)}</span><span class="nxto">vers ${esc(n.to)}</span>` : '<span class="none">—</span>'}</td>
+        <td class="then">${more ? esc(more) : '<span class="none">—</span>'}</td>
+        <td><span class="gps${c ? '' : ' z'}">${c} bus</span></td>
+        <td><span class="s ${s[0]}">${s[1]}</span></td></tr>`;
+    }).join('');
+    const nhs = buses.filter(b => !b.l && !b.off).length;
+    const hsRow = `<tr class="hsrow" data-hs="1"><td><span class="chip" style="background:#8E98AC">—</span></td><td>Bus hors service</td><td><span class="none">—</span></td><td class="then"><span class="none">—</span></td><td><span class="gps${nhs ? '' : ' z'}">${nhs} bus</span></td><td><span class="s s-none">Hors service</span></td></tr>`;
+    setHTML('#tbl', `<table><thead><tr><th>Ligne</th><th>Direction</th><th>Prochain départ</th><th>Ensuite</th><th>Bus en ligne</th><th>État</th></tr></thead><tbody>${body}${hsRow}</tbody></table>`);
+    setHTML('#sum', `<b>${list.length}</b> lignes, <b>${active}</b> avec un départ proche, <b>${buses.filter(b => !b.off && b.l).length}</b> bus suivis par GPS. Touchez une ligne pour l'isoler sur la carte.`);
+  }
+
+  /* ---------- interactions ---------- */
+  $('#tbl').addEventListener('click', e => {
+    const tr = e.target.closest('tr[data-l]'); if (!tr) return;
+    hl = hl === tr.dataset.l ? null : tr.dataset.l;
+    paint(); if (last) table(last.deps);
+    if (hl) $('#lmap').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+  map.addEventListener('click', e => {
+    const p = e.target.closest('.pl'); if (!p) return;
+    map.querySelectorAll('.pl.on').forEach(x => { x.classList.remove('on'); const r = x.querySelector('.ring'); if (r) r.remove(); });
+    p.classList.add('on'); p.insertBefore(mk('circle', { class: 'ring', r: 10 }), p.firstChild);
+    const ls = (p.dataset.lines || '').split(' ').filter(Boolean).sort(natural);
+    selLines = ls; hl = null; curStop = p; paint(); if (last) table(last.deps);
+    renderStop();
+  });
+
+  $('#stop').addEventListener('click', e => {
+    if (!e.target.closest('#all')) return;
+    selLines = null; hl = null; curStop = null;
+    map.querySelectorAll('.pl.on').forEach(x => { x.classList.remove('on'); const r = x.querySelector('.ring'); if (r) r.remove(); });
+    $('#stop').innerHTML = '<h3>Touchez un arrêt</h3><p>Les lignes qui passent et les bus en ligne apparaissent ici.</p>';
+    paint(); if (last) table(last.deps);
+  });
+
+  /* ---------- boucle ---------- */
+  function status(cls, txt) { const s = $('#st'); s.className = cls; s.lastElementChild.textContent = txt; }
+  let feed = null, lastT = 0;
+  window.__feed = o => { feed = o; };
+  const mapFromHtml = h => new DOMParser().parseFromString('<body><svg id="map">' + h + '</svg></body>', 'text/html').querySelector('#map');
+  $('#rf').addEventListener('click', () => { if (window.AppNative && AppNative.reload) AppNative.reload(); else location.reload(); });
+  $('#st').addEventListener('click', () => { const p = $('#dbg'); p.style.display = p.style.display === 'none' ? 'block' : 'none'; });
+  setInterval(() => {
+    const p = $('#dbg');
+    if (p.style.display === 'none' || !window.AppNative) return;
+    p.textContent = AppNative.log() + '\n--\nflux: ' + (feed ? JSON.stringify({ bus: feed.buses && feed.buses.length, departs: feed.deps && feed.deps.length, err: feed.err, carte: !!feed.map, t: feed.t }) : 'aucun');
+  }, 1000);
+  async function tick() {
+    try {
+      // la source est lue par l'application (WebView caché) et poussée ici par window.__feed
+      const via = 'app';
+      if (!feed) { status('ok', 'Connexion à la source…'); return; }
+      if (feed.err) throw new Error(feed.err);
+      if (!ready && !feed.map) throw new Error('carte pas encore reçue');
+      if (feed.t === lastT) return;
+      lastT = feed.t;
+      const d = { m: ready ? null : mapFromHtml(feed.map), buses: feed.buses, deps: feed.deps };
+      if (!ready) { initMap(d.m); if (window.AppNative) AppNative.mapOk(); }
+      last = d;
+      if (!settled) {                       // on attend que l'animation de départ de TarikGo soit finie
+        const still = d.buses.length > 0 && d.buses.length === warm.length &&
+          d.buses.every(b => warm.some(w => w.l === b.l && Math.hypot(w.x - b.x, w.y - b.y) < 2));
+        warm = d.buses;
+        if (still || (d.buses.length && Date.now() - t0 > 20000)) settled = true;
+        else { table(d.deps); status('ok', 'Chargement des bus…'); return; }
+      }
+      syncBuses(d.buses); table(d.deps);
+      const hh = new Date().toLocaleTimeString('fr-FR');
+      status('ok', `Mis à jour ${hh} (${via})`);
+      $('#msg').textContent = d.buses.length ? '' : `Source : ${via}. 0 bus pour l'instant, ${d.deps.length} départs lus. Attends 10 secondes; si ça reste à 0, dis-moi ce message.`;
+    } catch (e) {
+      status('err', 'Hors ligne, nouvel essai…');
+      $('#msg').textContent = 'Source : ' + e.message + '. Touche le texte en haut à droite pour voir le détail.';
+    }
+  }
+  (async function loop() { await tick(); setTimeout(loop, settled ? 2000 : 1000); })();
+})();
+</script>
+</body>
+</html>

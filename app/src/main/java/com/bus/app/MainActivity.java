@@ -1,0 +1,236 @@
+package com.bus.app;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.ViewGroup;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * Deux WebView :
+ *  - "src"  (caché, en dessous) ouvre le VRAI site source : son JavaScript tourne dans son contexte normal
+ *           (vraie origine, cookies, en-têtes), donc les données arrivent exactement comme dans un navigateur.
+ *  - "web"  (visible) affiche notre page (assets/index.html) sur https://app.local/.
+ * Toutes les 2 secondes, on lit les bus et les horaires dans "src" (assets/extract.js) et on les envoie à "web".
+ */
+public class MainActivity extends Activity {
+
+    private static final String HOST = "app.local";
+    private static final String SITE = "https://tarikgo.somayar.com/";
+
+    private WebView web, src;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private volatile boolean mainReady = false;
+    private volatile boolean needMap = true;
+    private String extractJs = "";
+    private final StringBuilder logBuf = new StringBuilder();
+
+    private synchronized void log(String s) {
+        logBuf.append(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.FRANCE).format(new java.util.Date()))
+                .append("  ").append(s).append('\n');
+        if (logBuf.length() > 6000) {
+            logBuf.delete(0, logBuf.length() - 4000);
+        }
+    }
+
+    private synchronized String logText() {
+        return logBuf.toString();
+    }
+
+    public class Bridge {
+        @JavascriptInterface
+        public void mapOk() {
+            needMap = false;
+        }
+
+        @JavascriptInterface
+        public String log() {
+            return logText();
+        }
+
+        @JavascriptInterface
+        public void reload() {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mainReady = false;
+                    needMap = true;
+                    src.loadUrl(SITE);
+                    web.reload();
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        try {
+            extractJs = readAsset("extract.js");
+        } catch (Exception e) {
+            log("extract.js introuvable: " + e);
+        }
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#F4F6FB"));
+
+        // --- WebView source (caché sous la page) ---
+        src = new WebView(this);
+        src.setAlpha(0f);                          // la page source ne doit JAMAIS être visible (ni en clignotement)
+        src.setBackgroundColor(Color.TRANSPARENT);
+        WebSettings ss = src.getSettings();
+        ss.setJavaScriptEnabled(true);
+        ss.setDomStorageEnabled(true);
+        ss.setUseWideViewPort(true);
+        ss.setLoadWithOverviewMode(true);
+        src.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                log("source chargée: " + url);
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (r.isForMainFrame()) {
+                    log("source erreur: " + e.getDescription());
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse resp) {
+                log("source HTTP " + resp.getStatusCode() + " " + r.getUrl());
+            }
+        });
+        src.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    log("JS source: " + m.message());
+                }
+                return true;
+            }
+        });
+        root.addView(src, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // --- WebView affichée ---
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#F4F6FB"));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        web.addJavascriptInterface(new Bridge(), "AppNative");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                if (!HOST.equals(u.getHost())) {
+                    return null; // tuiles OpenStreetMap : chargement normal
+                }
+                String path = u.getPath() == null ? "/" : u.getPath();
+                try {
+                    if (path.equals("/") || path.equals("/index.html")) {
+                        return asset("index.html", "text/html");
+                    }
+                    if (path.equals("/leaflet.js")) {
+                        return asset("leaflet.js", "application/javascript");
+                    }
+                    if (path.equals("/leaflet.css")) {
+                        return asset("leaflet.css", "text/css");
+                    }
+                } catch (Exception e) {
+                    log("asset erreur: " + e);
+                }
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<String, String>(),
+                        new java.io.ByteArrayInputStream(new byte[0]));
+            }
+
+            @Override
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                mainReady = false;
+                needMap = true;
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                mainReady = true;
+            }
+        });
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        src.loadUrl(SITE);
+        web.loadUrl("https://" + HOST + "/");
+        handler.postDelayed(pump, 3000);
+    }
+
+    private final Runnable pump = new Runnable() {
+        @Override
+        public void run() {
+            if (mainReady && !extractJs.isEmpty()) {
+                String js = "window.__needMap=" + (needMap ? 1 : 0) + ";" + extractJs;
+                src.evaluateJavascript(js, value -> {
+                    if (value == null || value.equals("null")) {
+                        log("extraction: pas de résultat");
+                        return;
+                    }
+                    web.evaluateJavascript("window.__feed&&window.__feed(JSON.parse(" + value + "))", null);
+                });
+            }
+            handler.postDelayed(this, 2000);
+        }
+    };
+
+    private String readAsset(String name) throws Exception {
+        InputStream in = getAssets().open(name);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) {
+            out.write(buf, 0, n);
+        }
+        in.close();
+        return out.toString("UTF-8");
+    }
+
+    private WebResourceResponse asset(String name, String mime) throws Exception {
+        InputStream in = getAssets().open(name);
+        WebResourceResponse r = new WebResourceResponse(mime, "utf-8", in);
+        Map<String, String> h = new HashMap<>();
+        h.put("Cache-Control", "no-store");
+        r.setResponseHeaders(h);
+        return r;
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web != null && web.canGoBack()) {
+            web.goBack();
+        } else {
+            super.onBackPressed();
+        }
+    }
+}
