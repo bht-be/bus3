@@ -70,8 +70,8 @@ tr.hsrow{cursor:pointer}
 #stop p{margin:8px 0 0;color:var(--mu);font-size:13px}
 .bi{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid var(--line);font-size:13px}
 .bi .eta{font-size:16px;font-weight:700;min-width:64px}
-.bi .s{color:var(--mu)}
-.bi .m{margin-left:auto;text-align:right;line-height:1.35}
+.sm{color:var(--mu);font-size:12px}
+.bi .m{flex:1;min-width:0;text-align:left;line-height:1.45}
 #appr h4{margin:12px 0 2px;font-size:13px;color:var(--mu);font-weight:600}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:24px;padding:0 9px;border-radius:8px;color:#fff;font-weight:700;font-size:12.5px}
@@ -134,7 +134,12 @@ td .chip{min-width:44px;height:28px;font-size:14px}
   };
 
   const $ = s => document.querySelector(s);
-  const setHTML = (sel, h) => { const e = $(sel); if (e && e._h !== h) { e._h = h; e.innerHTML = h; } };
+  const setHTML = (sel, h) => {                   // n'écrit que si le contenu change, et garde le défilement des tableaux
+    const e = $(sel); if (!e || e._h === h) return; e._h = h;
+    const sc = [[e.scrollLeft, e.scrollTop]].concat([...e.querySelectorAll('.tw')].map(t => [t.scrollLeft, t.scrollTop]));
+    e.innerHTML = h;
+    [e].concat([...e.querySelectorAll('.tw')]).forEach((t, i) => { if (sc[i]) { t.scrollLeft = sc[i][0]; t.scrollTop = sc[i][1]; } });
+  };
   const NS = 'http://www.w3.org/2000/svg';
   const mk = (t, a = {}) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -173,7 +178,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
   }
   lm.on('zoom', () => { if (!rq) rq = requestAnimationFrame(() => { rq = 0; rescale(); }); });
   const al = $('#align');
-  al.innerHTML = '<button data-a="l" title="Décaler à gauche">◀</button><button data-a="u" title="Monter">▲</button><button data-a="d" title="Descendre">▼</button><button data-a="r" title="Décaler à droite">▶</button><button data-a="+" title="Agrandir les lignes">＋</button><button data-a="-" title="Rétrécir les lignes">－</button><button data-a="snap" title="Recaler les lignes sur les routes">⟳</button><span id="gv"></span><span id="sn"></span>';
+  al.innerHTML = '<button data-a="l" title="Décaler à gauche">◀</button><button data-a="u" title="Monter">▲</button><button data-a="d" title="Descendre">▼</button><button data-a="r" title="Décaler à droite">▶</button><button data-a="+" title="Agrandir les lignes">＋</button><button data-a="-" title="Rétrécir les lignes">－</button><span id="gv"></span><span id="sn"></span>';
   const showGeo = () => { $('#gv').textContent = `Aligner ${geo.x} ${geo.y} ×${geo.s.toFixed(3)}`; };
   al.addEventListener('click', e => {
     const a = e.target.dataset.a; if (!a) return;
@@ -245,6 +250,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     map.querySelectorAll('.pl').forEach(p => { p.dataset.t = p.getAttribute('transform'); });
     rescale(true);
     snapRoutes(false);
+    calibrate();
   }
 
   const route = {};
@@ -261,6 +267,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
      Les lignes TarikGo sont dessinées « à la main » : elles ne suivent pas exactement les routes OSM.
      On échantillonne chaque ligne, on la colle sur le réseau routier, puis on remplace le tracé.
      Les bus, les arrêts et les horaires ne changent pas : seule la géométrie des lignes est corrigée. */
+  const SNAP = false;                              // false = tracés et déplacement des bus d'origine (TarikGo) ; true = recalage sur les routes OSRM
   const SNAP_KEY = 'tg-snap-v1', MAXSNAP = 5;      // MAXSNAP en unités SVG (1 unité ≈ 45 m)
   const snapped = [], orig = new Map();
   let snapCache = {}, snapRun = 0;
@@ -285,6 +292,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     return { x: bx, y: by, d: Math.sqrt(bd) };
   }
   function snapTo(lines, x, y) {                   // point -> point le plus proche sur la ligne recalée
+    if (!SNAP) return { x, y };
     let best = null;
     snapped.forEach(s => { if (!lines.includes(s.l) || s.pts.length < 2) return; const r = projectOn(s.pts, x, y); if (!best || r.d < best.d) best = r; });
     return best && best.d < MAXSNAP ? best : { x, y };
@@ -334,7 +342,8 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     }
   }
   async function snapRoutes(force) {
-    const run = ++snapRun, sn = $('#sn');
+    if (!SNAP) return;
+    const run = ++snapRun, sn = $('#sn') || {};
     if (force) { orig.forEach((v, e) => putGeom(e, v)); snapped.length = 0; snapCache = {}; try { localStorage.removeItem(SNAP_KEY); } catch (e) {} applySnap(); }
     const els = [...map.querySelectorAll('.rt .route-l')];
     let partial = false;
@@ -398,43 +407,135 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     }
     return { s: bs, d: Math.sqrt(bd), a: ba };
   }
-  function speedOf(b) {                              // km/h, mesuré sur les ~45 dernières secondes
-    const h = b.hist || [];
+  /* calibrage : longueur réelle (par la route) / longueur du tracé schématique, pour chaque ligne */
+  const CAL_KEY = 'tg-cal-v1', calF = {}, busNo = {};
+  let calCache = {}; try { calCache = JSON.parse(localStorage.getItem(CAL_KEY) || '{}'); } catch (e) {}
+  const kOf = l => mpu() * (calF[l] || 1);                       // mètres réels par unité SVG
+  const hav = (a, c) => { const r = Math.PI / 180, dl = (c[0] - a[0]) * r, dn = (c[1] - a[1]) * r, x = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(c[0] * r) * Math.sin(dn / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(x)); };
+  async function calibrate() {                      // mesure seulement : ne change ni les lignes ni les bus affichés
+    const lines = [...new Set([...map.querySelectorAll('.rt')].map(r => r.dataset.l))];
+    for (const l of lines) {
+      const el = map.querySelector('.rt[data-l="' + l + '"] .route-l'); if (!el || !el.getTotalLength) continue;
+      const o = geomOf(el), key = l + '|' + o.length + '|' + hash(o);
+      if (calCache[key]) { calF[l] = calCache[key]; continue; }
+      const L = el.getTotalLength(), n = Math.max(2, Math.ceil(L / 4) + 1), pts = [];
+      for (let k = 0; k < n; k++) { const q = el.getPointAtLength(L * k / (n - 1)); pts.push(toLL(q.x, q.y)); }
+      let real = 0, bad = 0;
+      for (let st = 0; st < pts.length - 1; st += 79) {
+        const ch = pts.slice(st, st + 80); if (ch.length < 2) break;
+        let seg; try { seg = await osrmMatch(ch); } catch (e) { bad++; break; }
+        for (let i = 1; i < seg.length; i++) real += hav(seg[i - 1], seg[i]);
+        await sleep(1100);
+      }
+      if (bad) continue;
+      const f = Math.min(1.4, Math.max(1, real / (L * mpu())));
+      calF[l] = f; calCache[key] = +f.toFixed(3);
+      try { localStorage.setItem(CAL_KEY, JSON.stringify(calCache)); } catch (e) {}
+    }
+  }
+  function rawSpeed(b) {                             // km/h d'après les positions reçues sur ~60 s (sauts GPS ignorés)
+    const h = b.hist || [], now = Date.now();
     if (!h.length) return null;
-    const age = (Date.now() - h[0].t) / 1000;
-    if (age < 8) return null;
-    let d = 0; for (let i = 1; i < h.length; i++) d += Math.hypot(h[i].x - h[i - 1].x, h[i].y - h[i - 1].y);
-    return d * mpu() / age * 3.6;
+    if (h.length < 2) return now - h[0].t > 30000 ? 0 : null;
+    const k = kOf(b.l), t0 = h[0].t, t1 = h[h.length - 1].t;
+    if (t1 - t0 < 6000) return null;
+    let d = 0;
+    for (let i = 1; i < h.length; i++) {
+      const seg = Math.hypot(h[i].x - h[i - 1].x, h[i].y - h[i - 1].y) * k, dt = (h[i].t - h[i - 1].t) / 1000;
+      if (dt > 0 && seg / dt * 3.6 > 90) continue;
+      d += seg;
+    }
+    const T = (now - t1 > 20000 ? now - t0 : t1 - t0) / 1000;      // plus aucune position nouvelle depuis 20 s : la vitesse retombe
+    return d / T * 3.6;
+  }
+  const speedOf = b => (b.v === undefined ? null : b.v);
+  const lineAvg = l => { const v = buses.filter(b => b.l === l && !b.off && b.v >= 6).map(b => b.v); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0; };
+  const PLRE = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/;
+  const sacache = {};
+  function stopArcs(l) {                             // arrêts de la ligne avec leur position sur le tracé
+    if (sacache[l]) return sacache[l];
+    const R = routeOf(l); if (!R) return [];
+    const out = [];
+    map.querySelectorAll('.pl').forEach(p => {
+      if (!(p.dataset.lines || '').split(' ').includes(l)) return;
+      const m = PLRE.exec(p.dataset.t0 || p.dataset.t || ''); if (!m) return;
+      const a = arcPos(R, +m[1], +m[2]);
+      if (a.d < MAXSNAP * 2) out.push({ s: a.s, n: p.getAttribute('aria-label') || '' });
+    });
+    if (out.length) sacache[l] = out;
+    return out;
+  }
+  /* direction : vers quel terminus roule le bus (ex. Mosquée Al Fath ou Gare Mohammedia) */
+  const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0600-\u06ff ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const GEN = ['gare', 'commune', 'station', 'arret', 'centre', 'de', 'du', 'des', 'la', 'le'];
+  const toks = t => norm(t).split(' ').filter(w => w.length > 2 && !GEN.includes(w));
+  const dcache = {};
+  function termPos(l, name, R) {                     // position d'un terminus sur le tracé
+    const full = norm(name), tk = toks(name), L = R.cum[R.cum.length - 1];
+    let best = null, bs = 0;
+    stopArcs(l).forEach(q => {
+      const nl = norm(q.n), sc = nl.includes(full) ? 100 : tk.filter(w => nl.includes(w)).length;
+      const endd = Math.min(q.s, L - q.s);
+      if (sc > bs || (sc === bs && sc > 0 && best && endd < Math.min(best.s, L - best.s))) { bs = sc; best = q; }
+    });
+    if (best && bs > 0) return best.s;
+    let tp = null;                                    // sinon : nom de ville sur la carte
+    map.querySelectorAll('.town').forEach(t => {
+      const tn = norm(t.textContent);
+      if (!tp && tn && tk.some(w => tn.includes(w) || w.includes(tn))) {
+        const x = parseFloat(t.getAttribute('x')), y = parseFloat(t.getAttribute('y'));
+        if (isFinite(x) && isFinite(y)) tp = arcPos(R, x, y).s;
+      }
+    });
+    return tp;
+  }
+  function dirOf(l, fwd) {
+    if (!dcache[l]) {
+      const m = META[l], R = routeOf(l); if (!m || !R) return null;
+      const L = R.cum[R.cum.length - 1], sa = termPos(l, m[0], R), sb = termPos(l, m[1], R);
+      let startIsA = null;
+      if (sa !== null && sb !== null && Math.abs(sa - sb) > 1) startIsA = sa < sb;
+      else if (sa !== null) startIsA = sa < L / 2;
+      else if (sb !== null) startIsA = sb >= L / 2;
+      if (startIsA === null) return null;
+      dcache[l] = startIsA ? { f: m[1], b: m[0] } : { f: m[0], b: m[1] };
+    }
+    return fwd ? dcache[l].f : dcache[l].b;
   }
   function approachHTML(p) {
     const ls = (p.dataset.lines || '').split(' ').filter(Boolean);
-    const m = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(p.dataset.t || p.dataset.t0 || '');
+    const m = PLRE.exec(p.dataset.t || p.dataset.t0 || '');
     if (!m) return '';
-    const sx = +m[1], sy = +m[2], k = mpu(), rows = [];
+    const sx = +m[1], sy = +m[2], rows = [];
     buses.forEach(b => {
       if (!b.l || b.off || !ls.includes(b.l)) return;
       const R = routeOf(b.l); if (!R) return;
       const st = arcPos(R, sx, sy), bp = arcPos(R, b.x, b.y);
       if (bp.d > MAXSNAP * 2) return;
       const v = speedOf(b);
-      if (!b.sure) { rows.push({ b, eta: 1e9, html: rowHTML(b, null, null, v, 'sens en cours de détection…') }); return; }
+      if (!b.sure) { rows.push({ eta: 1e9, html: rowHTML(b, null, null, v, null, 'sens en cours de détection…') }); return; }
       const diff = ((b.h - bp.a + 540) % 360) - 180, fwd = Math.abs(diff) < 90;
       const du = fwd ? st.s - bp.s : bp.s - st.s;
       if (du < -0.25) return;                         // déjà passé l'arrêt
-      const km = Math.max(0, du) * k / 1000, est = v === null || v < 5, eta = km / (est ? 15 : v) * 60;
-      rows.push({ b, eta, html: rowHTML(b, eta, km, v, est ? 'estimation' : '') });
+      const km = Math.max(0, du) * kOf(b.l) / 1000;
+      const lo = Math.min(st.s, bp.s), hi = Math.max(st.s, bp.s);
+      const nst = stopArcs(b.l).filter(q => q.s > lo + 0.15 && q.s < hi - 0.15).length;      // arrêts intermédiaires
+      const moving = v !== null && v >= 6, avg = lineAvg(b.l);
+      const vEff = moving ? (avg ? .7 * v + .3 * avg : v) : (avg || 18);                       // bus à l'arrêt/inconnu : vitesse moyenne de la ligne
+      const eta = km / vEff * 60 + nst * 0.25;                                                 // + ~15 s par arrêt intermédiaire
+      rows.push({ eta, html: rowHTML(b, eta, km, v, dirOf(b.l, fwd), moving ? '' : 'estimation') });
     });
-    rows.sort((a, c) => a.eta - c.eta);
+    rows.sort((x, y) => x.eta - y.eta);
     if (!rows.length) return '<h4>Bus en approche</h4><p>Aucun bus en approche pour l\'instant.</p>';
     return '<h4>Bus en approche</h4>' + rows.map(r => r.html).join('');
   }
-  function rowHTML(b, eta, km, v, note) {
+  function rowHTML(b, eta, km, v, dir, note) {
     const col = color[b.l] || '#4F8CFF';
     const e = eta === null ? '—' : km < 0.05 ? 'Arrive' : (eta < 1 ? '< 1 min' : (note ? '~' : '') + Math.round(eta) + ' min');
     const d = km === null ? '' : (km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km');
     const sp = v === null ? 'vitesse …' : Math.round(v) + ' km/h';
     return '<div class="bi"><span class="chip" style="background:' + esc(col) + '">' + esc(b.l) + '</span><span class="eta">' + e + '</span>' +
-      '<span class="m"><span class="s">' + (d ? d + ' · ' : '') + sp + '</span>' + (note ? '<br><span class="s">' + esc(note) + '</span>' : '') + '</span></div>';
+      '<span class="m"><b>Bus ' + b.n + '</b>' + (dir ? ' → ' + esc(dir) : '') + '<br><span class="sm">' + (d ? d + ' · ' : '') + sp + (note ? ' · ' + esc(note) : '') + '</span></span></div>';
   }
   function stopHTML(p) {
     const ls = (p.dataset.lines || '').split(' ').filter(Boolean).sort(natural);
@@ -463,16 +564,16 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       st.forEach(q => { const d = Math.hypot(q.x - b.x, q.y - b.y); if (d < bd) { bd = d; best = q; } });
       if (!best) return '—';
       const m = bd * k;
-      return esc(best.n) + ' <span class="s">(' + (m < 1000 ? Math.max(10, Math.round(m / 10) * 10) + ' m' : (m / 1000).toFixed(1) + ' km') + ')</span>';
+      return esc(best.n) + ' <span class="sm">(' + (m < 1000 ? Math.max(10, Math.round(m / 10) * 10) + ' m' : (m / 1000).toFixed(1) + ' km') + ')</span>';
     };
     const all = sv.concat(off);
     if (!all.length) return h + '<p style="margin:8px 0 0;color:var(--mu);font-size:13px">Aucun bus hors service pour l\'instant.</p>';
     const rows = all.map((b, i) => {
       const v = b.off ? null : speedOf(b);
       const etat = b.off ? 'Hors ligne depuis ' + b.since.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (b.l ? ' (' + esc(b.l) + ')' : '') : 'Hors service';
-      return `<tr><td>${i + 1}</td><td>${etat}</td><td>${near(b)}</td><td>${v === null ? '—' : Math.round(v) + ' km/h'}</td></tr>`;
+      return `<tr><td>${b.l ? esc(b.l) + ' · ' : ''}Bus ${b.n}</td><td>${etat}</td><td>${near(b)}</td><td>${v === null ? '—' : Math.round(v) + ' km/h'}</td></tr>`;
     }).join('');
-    return h + `<div class="tw"><table><thead><tr><th>#</th><th>État</th><th>Près de l'arrêt</th><th>Vitesse</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return h + `<div class="tw"><table><thead><tr><th>Bus</th><th>État</th><th>Près de l'arrêt</th><th>Vitesse</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
   const hsRender = () => setHTML('#hs', hsHTML());
   $('#hs').addEventListener('click', e => { if (e.target.closest('#hsb')) { hsOpen = !hsOpen; hsRender(); } });
@@ -503,13 +604,14 @@ td .chip{min-width:44px;height:28px;font-size:14px}
         arr.appendChild(mk('path', { d: 'M24 0L14.5 -6.8L14.5 6.8Z', fill: fillOf(n) }));
         inner.appendChild(arr); el.appendChild(inner); el.style.transition = 'none'; layer.appendChild(el);
         requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = ''; }));
-        b = { el, inner, arr, l: n.l, x: n.x, y: n.y, h: tangent(n.l, n.x, n.y), sure: false };
+        b = { el, inner, arr, l: n.l, n: (busNo[n.l] = (busNo[n.l] || 0) + 1), x: n.x, y: n.y, h: tangent(n.l, n.x, n.y), sure: false };
       }
       buses.push(b);
       const now = Date.now(), lh = b.hist && b.hist[b.hist.length - 1];
       if (!b.hist) b.hist = [];
       if (!lh || lh.x !== b.x || lh.y !== b.y) b.hist.push({ t: now, x: b.x, y: b.y });
-      while (b.hist.length > 1 && now - b.hist[0].t > 45000) b.hist.shift();
+      while (b.hist.length > 1 && now - b.hist[0].t > 60000) b.hist.shift();
+      const rv = rawSpeed(b); if (rv !== null) b.v = b.v === undefined ? rv : .6 * b.v + .4 * rv;
     });
     old.forEach((o, i) => {                  // bus disparu du flux GPS : il reste en gris à sa dernière position (30 min)
       if (used.has(i)) return;
