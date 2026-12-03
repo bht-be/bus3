@@ -100,7 +100,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
 </head>
 <body>
 <header><div class="wrap"><div class="logo"><b>Bus</b></div><div id="st"><i></i><span>Connexion…</span></div><button id="rf" title="Actualiser la page">⟳ Actualiser</button></div></header>
-<button id="xm" style="display:none;margin:6px 14px;padding:8px 12px;border:0;border-radius:10px;background:var(--panel2);color:var(--tx);font:600 13px Poppins,sans-serif">💾 Exporter la carte (map.html)</button><button id="gr" style="display:none;margin:6px 14px;padding:8px 12px;border:0;border-radius:10px;background:var(--panel2);color:var(--tx);font:600 13px Poppins,sans-serif">🛣️ Générer les routes exactes (internet)</button><button id="xr" style="display:none;margin:6px 14px;padding:8px 12px;border:0;border-radius:10px;background:var(--panel2);color:var(--tx);font:600 13px Poppins,sans-serif">💾 Exporter routes.json</button><div id="xmr" style="display:none;margin:0 14px 8px;font-size:12px;color:var(--mu)"></div>
+<button id="xm" style="display:none;margin:6px 14px;padding:8px 12px;border:0;border-radius:10px;background:var(--panel2);color:var(--tx);font:600 13px Poppins,sans-serif">💾 Exporter la carte (map.html)</button><div id="xmr" style="display:none;margin:0 14px 8px;font-size:12px;color:var(--mu)"></div>
 <pre id="dbg" style="display:none;margin:0;padding:10px 14px;background:#000;color:#9fe;font:11px/1.5 monospace;white-space:pre-wrap;max-height:40vh;overflow:auto"></pre>
 <main class="wrap">
   <h2>Bus en direct</h2>
@@ -252,7 +252,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     map.querySelectorAll('.pl').forEach(p => { p.dataset.t = p.getAttribute('transform'); });
     rescale(true);
     snapRoutes(false);
-    routesBoot().then(ok => { if (!ok) calibrate(); });
+    calibrate();
   }
 
   const route = {};
@@ -270,7 +270,6 @@ td .chip{min-width:44px;height:28px;font-size:14px}
      On échantillonne chaque ligne, on la colle sur le réseau routier, puis on remplace le tracé.
      Les bus, les arrêts et les horaires ne changent pas : seule la géométrie des lignes est corrigée. */
   const SNAP = false;                              // false = tracés et déplacement des bus d'origine (TarikGo) ; true = recalage sur les routes OSRM
-  let ROUTES = false;                              // true = tracés exacts (routes.json) chargés
   const SNAP_KEY = 'tg-snap-v1', MAXSNAP = 5;      // MAXSNAP en unités SVG (1 unité ≈ 45 m)
   const snapped = [], orig = new Map();
   let snapCache = {}, snapRun = 0;
@@ -295,12 +294,9 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     return { x: bx, y: by, d: Math.sqrt(bd) };
   }
   function snapTo(lines, x, y) {                   // point -> point le plus proche sur la ligne recalée
-    if (!SNAP && !ROUTES) return { x, y };
+    if (!SNAP) return { x, y };
     let best = null;
-    snapped.forEach(s => {
-      if (!lines.includes(s.l)) return;
-      [s.pts, s.pts2].forEach(pp => { if (!pp || pp.length < 2) return; const r = projectOn(pp, x, y); if (!best || r.d < best.d) best = r; });
-    });
+    snapped.forEach(s => { if (!lines.includes(s.l) || s.pts.length < 2) return; const r = projectOn(s.pts, x, y); if (!best || r.d < best.d) best = r; });
     return best && best.d < MAXSNAP ? best : { x, y };
   }
   function simplify(pts, tol) {                   // Douglas-Peucker
@@ -314,14 +310,12 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     }
     return pts.filter((_, i) => keep[i]);
   }
-  function clearRC() { for (const k in rcache) delete rcache[k]; for (const k in sacache) delete sacache[k]; for (const k in dcache) delete dcache[k]; }
   function applySnap() {
-    clearRC();
+    for (const k in rcache) delete rcache[k];
     snapped.forEach(s => {
       s.pts = simplify(s.ll.map(q => toXY(q[0], q[1])), 0.06);
-      s.pts2 = s.ll2 && !isPoly(s.el) ? simplify(s.ll2.map(q => toXY(q[0], q[1])), 0.06) : null;      // 2e sens
-      const fmt = pp => pp.map(p => p[0].toFixed(2) + (isPoly(s.el) ? ',' : ' ') + p[1].toFixed(2));
-      const g = isPoly(s.el) ? fmt(s.pts).join(' ') : 'M' + fmt(s.pts).join('L') + (s.pts2 ? 'M' + fmt(s.pts2).join('L') : '');
+      const v = s.pts.map(p => p[0].toFixed(2) + (isPoly(s.el) ? ',' : ' ') + p[1].toFixed(2));
+      const g = isPoly(s.el) ? v.join(' ') : 'M' + v.join('L');
       putGeom(s.el, g); s.halos.forEach(h => putGeom(h, g));
     });
     map.querySelectorAll('.pl').forEach(p => {     // arrêts recollés sur leur ligne
@@ -441,85 +435,6 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       try { localStorage.setItem(CAL_KEY, JSON.stringify(calCache)); } catch (e) {}
     }
   }
-  /* ---------- routes exactes : tracé réel de chaque ligne, dans les 2 sens ----------
-     Génération (une seule fois, avec internet) : on fait passer chaque sens par ses arrêts (OSRM, routes OpenStreetMap).
-     Résultat sauvegardé puis exporté en routes.json ; mis dans l'APK, il s'affiche partout SANS internet. */
-  const ROUTES_KEY = 'tg-routes-v1';
-  let routesData = null, genBusy = false;
-  const r5 = pp => pp.map(q => [+q[0].toFixed(5), +q[1].toFixed(5)]);
-  const sOf = b => { if (!ROUTES || !b.l) return undefined; const R = routeOf(b.l); return R ? arcPos(R, b.x, b.y).s : undefined; };
-  async function osrmRoute(ll) {
-    const c = ll.map(q => q[1].toFixed(5) + ',' + q[0].toFixed(5)).join(';');
-    const u = 'https://router.project-osrm.org/route/v1/driving/' + c + '?overview=full&geometries=geojson&steps=false&continue_straight=true&radiuses=' + ll.map(() => 250).join(';');
-    for (let a = 0; a < 3; a++) {
-      try {
-        const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status);
-        const j = await r.json(); if (j.code !== 'Ok' || !j.routes || !j.routes.length) throw new Error(j.code || 'vide');
-        return j.routes[0].geometry.coordinates.map(k => [k[1], k[0]]);
-      } catch (e) { if (a === 2) throw e; await sleep(2500); }
-    }
-  }
-  async function routeThrough(wp) {                 // [[lat, lon]...] dans l'ordre -> tracé sur les routes
-    const out = []; let bad = 0;
-    for (let st = 0; st < wp.length - 1; st += 24) {
-      const ch = wp.slice(st, st + 25); if (ch.length < 2) break;
-      let seg; try { seg = await osrmRoute(ch); } catch (e) { seg = ch; bad++; }
-      seg.forEach((q, i) => { const p = out[out.length - 1]; if (i === 0 && p && Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) < 1e-5) return; out.push(q); });
-      await sleep(1100);
-    }
-    return { pts: out, bad };
-  }
-  function loadRoutes(data) {
-    const lines = data && data.lines; if (!lines) return false;
-    snapped.length = 0;
-    map.querySelectorAll('.rt').forEach(rt => {
-      const l = rt.dataset.l, d = lines[l]; if (!d || !d.f || d.f.length < 2) return;
-      const el = rt.querySelector('.route-l'); if (!el) return;
-      const halos = [...rt.querySelectorAll('.route-g')];
-      if (!orig.has(el)) orig.set(el, geomOf(el));
-      halos.forEach(h => { if (!orig.has(h)) orig.set(h, geomOf(h)); });
-      snapped.push({ l, el, halos, ll: d.f, ll2: d.b && d.b.length > 1 ? d.b : null, pts: [], pts2: null });
-    });
-    if (!snapped.length) return false;
-    routesData = data; ROUTES = true; applySnap();
-    return true;
-  }
-  async function routesBoot() {                     // routes.json de l'APK, sinon dernière génération
-    let data = null;
-    try { const r = await fetch('routes.json'); if (r.ok) data = await r.json(); } catch (e) {}
-    if (!data) { try { data = JSON.parse(localStorage.getItem(ROUTES_KEY) || 'null'); } catch (e) {} }
-    return data ? loadRoutes(data) : false;
-  }
-  async function generateRoutes() {
-    if (genBusy) return; genBusy = true;
-    const say = t => { const r = $('#xmr'); r.style.display = 'block'; r.textContent = t; };
-    try {
-      if (!navigator.onLine) { say('Pas d\'internet : connecte-toi puis réessaie.'); return; }
-      orig.forEach((v, e) => putGeom(e, v)); snapped.length = 0; ROUTES = false; clearRC(); applySnap();   // retour aux tracés d'origine
-      const lines = [...new Set([...map.querySelectorAll('.rt')].map(r => r.dataset.l))];
-      const data = { v: 1, lines: {} }; let partial = 0;
-      for (let i = 0; i < lines.length; i++) {
-        const l = lines[i], R = routeOf(l); if (!R) continue;
-        say('Routes ' + (i + 1) + '/' + lines.length + ' (' + l + ')…');
-        let pts = [];
-        stopArcs(l).slice().sort((a, b) => a.s - b.s).forEach(q => { const p = pts[pts.length - 1]; if (!p || Math.hypot(p[0] - q.x, p[1] - q.y) > 0.6) pts.push([q.x, q.y]); });
-        const a0 = R.pts[0], a1 = R.pts[R.pts.length - 1];
-        if (pts.length < 3) {                                   // peu d'arrêts : on prend des points du tracé
-          pts = [a0]; let last = 0;
-          for (let k = 1; k < R.pts.length; k++) if (R.cum[k] - last >= 6) { pts.push(R.pts[k]); last = R.cum[k]; }
-        }
-        if (Math.hypot(pts[0][0] - a0[0], pts[0][1] - a0[1]) > 1) pts.unshift(a0);
-        const pe = pts[pts.length - 1]; if (Math.hypot(pe[0] - a1[0], pe[1] - a1[1]) > 1) pts.push(a1);
-        const wp = pts.map(q => toLL(q[0], q[1]));
-        const f = await routeThrough(wp), b = await routeThrough(wp.slice().reverse());
-        partial += f.bad + b.bad;
-        if (f.pts.length > 1) data.lines[l] = { f: r5(simplify(f.pts, 0.00003)), b: b.pts.length > 1 ? r5(simplify(b.pts, 0.00003)) : null };
-      }
-      try { localStorage.setItem(ROUTES_KEY, JSON.stringify(data)); } catch (e) {}
-      loadRoutes(data);
-      say('Terminé' + (partial ? ' (' + partial + ' morceau(x) non calculé(s), à vérifier)' : '') + '. Touche « Exporter routes.json » puis mets le fichier dans l\'APK.');
-    } catch (e) { say('Erreur : ' + e); } finally { genBusy = false; }
-  }
   function rawSpeed(b) {                             // km/h d'après les positions reçues sur ~60 s (sauts GPS ignorés)
     const h = b.hist || [], now = Date.now();
     if (!h.length) return null;
@@ -528,8 +443,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     if (t1 - t0 < 6000) return null;
     let d = 0;
     for (let i = 1; i < h.length; i++) {
-      const onR = h[i].s !== undefined && h[i - 1].s !== undefined;
-      const seg = (onR ? Math.abs(h[i].s - h[i - 1].s) * mpu() : Math.hypot(h[i].x - h[i - 1].x, h[i].y - h[i - 1].y) * k), dt = (h[i].t - h[i - 1].t) / 1000;
+      const seg = Math.hypot(h[i].x - h[i - 1].x, h[i].y - h[i - 1].y) * k, dt = (h[i].t - h[i - 1].t) / 1000;
       if (dt > 0 && seg / dt * 3.6 > 90) continue;
       d += seg;
     }
@@ -548,7 +462,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       if (!(p.dataset.lines || '').split(' ').includes(l)) return;
       const m = PLRE.exec(p.dataset.t0 || p.dataset.t || ''); if (!m) return;
       const a = arcPos(R, +m[1], +m[2]);
-      if (a.d < MAXSNAP * 2) out.push({ s: a.s, n: p.getAttribute('aria-label') || '', x: +m[1], y: +m[2] });
+      if (a.d < MAXSNAP * 2) out.push({ s: a.s, n: p.getAttribute('aria-label') || '' });
     });
     if (out.length) sacache[l] = out;
     return out;
@@ -605,7 +519,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       const diff = ((b.h - bp.a + 540) % 360) - 180, fwd = Math.abs(diff) < 90;
       const du = fwd ? st.s - bp.s : bp.s - st.s;
       if (du < -0.25) return;                         // déjà passé l'arrêt
-      const km = Math.max(0, du) * (ROUTES ? mpu() : kOf(b.l)) / 1000;
+      const km = Math.max(0, du) * kOf(b.l) / 1000;
       const lo = Math.min(st.s, bp.s), hi = Math.max(st.s, bp.s);
       const nst = stopArcs(b.l).filter(q => q.s > lo + 0.15 && q.s < hi - 0.15).length;      // arrêts intermédiaires
       const moving = v !== null && v >= 6, avg = lineAvg(b.l);
@@ -697,7 +611,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       buses.push(b);
       const now = Date.now(), lh = b.hist && b.hist[b.hist.length - 1];
       if (!b.hist) b.hist = [];
-      if (!lh || lh.x !== b.x || lh.y !== b.y) b.hist.push({ t: now, x: b.x, y: b.y, s: sOf(b) });
+      if (!lh || lh.x !== b.x || lh.y !== b.y) b.hist.push({ t: now, x: b.x, y: b.y });
       while (b.hist.length > 1 && now - b.hist[0].t > 60000) b.hist.shift();
       const rv = rawSpeed(b); if (rv !== null) b.v = b.v === undefined ? rv : .6 * b.v + .4 * rv;
     });
@@ -805,16 +719,10 @@ td .chip{min-width:44px;height:28px;font-size:14px}
   /* ---------- boucle ---------- */
   function status(cls, txt) { const s = $('#st'); s.className = cls; s.lastElementChild.textContent = txt; }
   let feed = null, lastT = 0;
-  window.__feed = o => { feed = o; };
+  window.__feed = o => { feed = o; tick(); };       // traité dès réception, même quand l'appli est en arrière-plan (les timers JS y sont ralentis)
   const mapFromHtml = h => new DOMParser().parseFromString('<body><svg id="map">' + h + '</svg></body>', 'text/html').querySelector('#map');
   $('#rf').addEventListener('click', () => { if (window.AppNative && AppNative.reload) AppNative.reload(); else location.reload(); });
-  $('#st').addEventListener('click', () => { const p = $('#dbg'); p.style.display = p.style.display === 'none' ? 'block' : 'none'; ['xm', 'gr', 'xr', 'xmr'].forEach(i => { $('#' + i).style.display = p.style.display; }); });
-  $('#gr').addEventListener('click', generateRoutes);
-  $('#xr').addEventListener('click', () => {
-    const r = $('#xmr'); r.style.display = 'block';
-    if (!routesData) { r.textContent = 'Aucune route générée pour le moment.'; return; }
-    r.textContent = (window.AppNative && AppNative.saveFile) ? AppNative.saveFile('routes.json', 'application/json', JSON.stringify(routesData)) : 'Disponible seulement dans l\'application.';
-  });
+  $('#st').addEventListener('click', () => { const p = $('#dbg'); p.style.display = p.style.display === 'none' ? 'block' : 'none'; $('#xm').style.display = p.style.display; $('#xmr').style.display = p.style.display; });
   $('#xm').addEventListener('click', () => {
     const r = $('#xmr');
     if (!mapHtml) { r.textContent = 'Carte pas encore chargée, réessaie dans quelques secondes.'; return; }
@@ -864,6 +772,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     if (!html || html.length < 200) { html = null; try { html = localStorage.getItem('tg-map-v1'); } catch (e) {} }
     if (html && !ready) { mapHtml = html; try { initMap(mapFromHtml(html)); } catch (e) {} }
   })();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { lm.invalidateSize(); rescale(true); tick(); } catch (e) {} } });
   (async function loop() { await tick(); setTimeout(loop, settled ? 2000 : 1000); })();
 })();
 </script>

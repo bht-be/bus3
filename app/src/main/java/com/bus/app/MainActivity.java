@@ -3,6 +3,8 @@ package com.bus.app;
 import android.app.Activity;
 import android.graphics.Color;
 import android.net.Uri;
+import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -217,6 +219,51 @@ public class MainActivity extends Activity {
         src.loadUrl(SITE);
         web.loadUrl("https://" + HOST + "/");
         handler.postDelayed(pump, 3000);
+        startTracking();
+    }
+
+    /** Suivi en arrière-plan : service au premier plan + autorisations (notification, pas d'économie d'énergie). */
+    private void startTracking() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 7);
+            }
+            Intent i = new Intent(this, TrackService.class);
+            if (Build.VERSION.SDK_INT >= 26) {
+                startForegroundService(i);
+            } else {
+                startService(i);
+            }
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        android.content.SharedPreferences sp = getSharedPreferences("bus", MODE_PRIVATE);
+                        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                        if (Build.VERSION.SDK_INT >= 23 && !sp.getBoolean("batAsked", false) && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                            sp.edit().putBoolean("batAsked", true).apply();
+                            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+                        }
+                    } catch (Exception e) {
+                        log("batterie: " + e);
+                    }
+                }
+            }, 6000);
+        } catch (Exception e) {
+            log("suivi arrière-plan: " + e);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) {
+            web.onResume();
+            web.resumeTimers();
+        }
+        if (src != null) {
+            src.onResume();
+        }
     }
 
     private final Runnable pump = new Runnable() {
@@ -260,6 +307,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        if (isFinishing()) {
+            stopService(new Intent(this, TrackService.class));
+        }
         super.onDestroy();
     }
 
@@ -268,7 +318,7 @@ public class MainActivity extends Activity {
         if (web != null && web.canGoBack()) {
             web.goBack();
         } else {
-            super.onBackPressed();
+            moveTaskToBack(true);   // Retour = l'appli passe en arrière-plan et continue de suivre les bus
         }
     }
 }
