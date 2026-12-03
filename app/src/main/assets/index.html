@@ -100,6 +100,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
 </head>
 <body>
 <header><div class="wrap"><div class="logo"><b>Bus</b></div><div id="st"><i></i><span>Connexion…</span></div><button id="rf" title="Actualiser la page">⟳ Actualiser</button></div></header>
+<button id="xm" style="display:none;margin:6px 14px;padding:8px 12px;border:0;border-radius:10px;background:var(--panel2);color:var(--tx);font:600 13px Poppins,sans-serif">💾 Exporter la carte (map.html)</button><div id="xmr" style="display:none;margin:0 14px 8px;font-size:12px;color:var(--mu)"></div>
 <pre id="dbg" style="display:none;margin:0;padding:10px 14px;background:#000;color:#9fe;font:11px/1.5 monospace;white-space:pre-wrap;max-height:40vh;overflow:auto"></pre>
 <main class="wrap">
   <h2>Bus en direct</h2>
@@ -118,6 +119,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
   const SRC = 'https://tarikgo.somayar.com/';
   const EVERY = 5000;
   const HIDE = ['L99'];                      // lignes retirées de l'application (carte, bus, arrêts, horaires)
+  let mapHtml = '', mapSaved = false;          // carte (lignes + arrêts) : fichier de l'APK, sinon cache, sinon site source
   let curStop = null;                        // arrêt actuellement touché
   let selLines = null;                       // lignes de l'arrêt choisi (null = tout afficher)
   const MERGE = false;                       // true = bus superposés regroupés en rond vert; false = chaque bus seul, comme TarikGo                       // actualisation en ms
@@ -535,7 +537,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     const d = km === null ? '' : (km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km');
     const sp = v === null ? 'vitesse …' : Math.round(v) + ' km/h';
     return '<div class="bi"><span class="chip" style="background:' + esc(col) + '">' + esc(b.l) + '</span><span class="eta">' + e + '</span>' +
-      '<span class="m"><b>Bus ' + b.n + '</b>' + (dir ? ' → ' + esc(dir) : '') + '<br><span class="sm">' + (d ? d + ' · ' : '') + sp + (note ? ' · ' + esc(note) : '') + '</span></span></div>';
+      '<span class="m"><b>Bus ' + (b.id || b.n) + '</b>' + (dir ? ' → ' + esc(dir) : '') + '<br><span class="sm">' + (d ? d + ' · ' : '') + sp + (note ? ' · ' + esc(note) : '') + '</span></span></div>';
   }
   function stopHTML(p) {
     const ls = (p.dataset.lines || '').split(' ').filter(Boolean).sort(natural);
@@ -571,7 +573,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     const rows = all.map((b, i) => {
       const v = b.off ? null : speedOf(b);
       const etat = b.off ? 'Hors ligne depuis ' + b.since.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + (b.l ? ' (' + esc(b.l) + ')' : '') : 'Hors service';
-      return `<tr><td>${b.l ? esc(b.l) + ' · ' : ''}Bus ${b.n}</td><td>${etat}</td><td>${near(b)}</td><td>${v === null ? '—' : Math.round(v) + ' km/h'}</td></tr>`;
+      return `<tr><td>${b.l ? esc(b.l) + ' · ' : ''}Bus ${b.id || b.n}</td><td>${etat}</td><td>${near(b)}</td><td>${v === null ? '—' : Math.round(v) + ' km/h'}</td></tr>`;
     }).join('');
     return h + `<div class="tw"><table><thead><tr><th>Bus</th><th>État</th><th>Près de l'arrêt</th><th>Vitesse</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
@@ -589,7 +591,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     const used = new Set(), old = buses.splice(0);
     list.forEach(n => {
       let bi = -1, bd = 1600;
-      old.forEach((o, i) => { if (used.has(i) || o.l !== n.l) return; const d = (o.x - n.x) ** 2 + (o.y - n.y) ** 2; if (d < bd) { bd = d; bi = i; } });
+      old.forEach((o, i) => { if (used.has(i) || o.l !== n.l || (n.id && o.id && n.id !== o.id)) return; const d = (o.x - n.x) ** 2 + (o.y - n.y) ** 2; if (d < bd) { bd = d; bi = i; } });
       let b;
       if (bi >= 0) {
         used.add(bi); b = old[bi]; b.off = false;
@@ -604,7 +606,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
         arr.appendChild(mk('path', { d: 'M24 0L14.5 -6.8L14.5 6.8Z', fill: fillOf(n) }));
         inner.appendChild(arr); el.appendChild(inner); el.style.transition = 'none'; layer.appendChild(el);
         requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = ''; }));
-        b = { el, inner, arr, l: n.l, n: (busNo[n.l] = (busNo[n.l] || 0) + 1), x: n.x, y: n.y, h: tangent(n.l, n.x, n.y), sure: false };
+        b = { el, inner, arr, l: n.l, id: n.id || '', n: (busNo[n.l] = (busNo[n.l] || 0) + 1), x: n.x, y: n.y, h: tangent(n.l, n.x, n.y), sure: false };
       }
       buses.push(b);
       const now = Date.now(), lh = b.hist && b.hist[b.hist.length - 1];
@@ -720,11 +722,16 @@ td .chip{min-width:44px;height:28px;font-size:14px}
   window.__feed = o => { feed = o; };
   const mapFromHtml = h => new DOMParser().parseFromString('<body><svg id="map">' + h + '</svg></body>', 'text/html').querySelector('#map');
   $('#rf').addEventListener('click', () => { if (window.AppNative && AppNative.reload) AppNative.reload(); else location.reload(); });
-  $('#st').addEventListener('click', () => { const p = $('#dbg'); p.style.display = p.style.display === 'none' ? 'block' : 'none'; });
+  $('#st').addEventListener('click', () => { const p = $('#dbg'); p.style.display = p.style.display === 'none' ? 'block' : 'none'; $('#xm').style.display = p.style.display; $('#xmr').style.display = p.style.display; });
+  $('#xm').addEventListener('click', () => {
+    const r = $('#xmr');
+    if (!mapHtml) { r.textContent = 'Carte pas encore chargée, réessaie dans quelques secondes.'; return; }
+    r.textContent = (window.AppNative && AppNative.saveMap) ? AppNative.saveMap(mapHtml) : 'Disponible seulement dans l\'application.';
+  });
   setInterval(() => {
     const p = $('#dbg');
     if (p.style.display === 'none' || !window.AppNative) return;
-    p.textContent = AppNative.log() + '\n--\nflux: ' + (feed ? JSON.stringify({ bus: feed.buses && feed.buses.length, departs: feed.deps && feed.deps.length, err: feed.err, carte: !!feed.map, t: feed.t }) : 'aucun');
+    p.textContent = AppNative.log() + '\n--\nflux: ' + (feed ? JSON.stringify({ bus: feed.buses && feed.buses.length, departs: feed.deps && feed.deps.length, err: feed.err, carte: !!feed.map, t: feed.t, attrsBus: feed.battrs, busAvecNumero: feed.bids, textesBus: feed.bnum, busHtml: feed.bhtml }) : 'aucun');
   }, 1000);
   async function tick() {
     try {
@@ -735,6 +742,11 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       if (!ready && !feed.map) throw new Error('carte pas encore reçue');
       if (feed.t === lastT) return;
       lastT = feed.t;
+      if (feed.map && !mapSaved) {                  // carte reçue du site : gardée pour les prochains lancements
+        mapSaved = true; mapHtml = feed.map;
+        try { const h = String(hash(feed.map)); if (localStorage.getItem('tg-map-h') !== h) { localStorage.setItem('tg-map-v1', feed.map); localStorage.setItem('tg-map-h', h); } } catch (e) {}
+        if (ready && window.AppNative) AppNative.mapOk();
+      }
       const d = { m: ready ? null : mapFromHtml(feed.map), buses: feed.buses, deps: feed.deps };
       if (!ready) { initMap(d.m); if (window.AppNative) AppNative.mapOk(); }
       last = d;
@@ -754,6 +766,12 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       $('#msg').textContent = 'Source : ' + e.message + '. Touche le texte en haut à droite pour voir le détail.';
     }
   }
+  (async function preload() {                     // carte tout de suite : map.html de l'APK, sinon dernier cache
+    let html = null;
+    try { const r = await fetch('map.html'); if (r.ok) html = await r.text(); } catch (e) {}
+    if (!html || html.length < 200) { html = null; try { html = localStorage.getItem('tg-map-v1'); } catch (e) {} }
+    if (html && !ready) { mapHtml = html; try { initMap(mapFromHtml(html)); } catch (e) {} }
+  })();
   (async function loop() { await tick(); setTimeout(loop, settled ? 2000 : 1000); })();
 })();
 </script>

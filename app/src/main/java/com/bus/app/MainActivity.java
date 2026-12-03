@@ -61,6 +61,33 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String saveMap(String html) {          // exporte la carte dans Téléchargements/map.html
+            try {
+                byte[] data = html.getBytes("UTF-8");
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues v = new android.content.ContentValues();
+                    v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "map.html");
+                    v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/html");
+                    v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                    Uri uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                    if (uri == null) return "Erreur : impossible de créer le fichier";
+                    java.io.OutputStream os = getContentResolver().openOutputStream(uri);
+                    os.write(data);
+                    os.close();
+                    return "OK : Téléchargements/map.html (" + (data.length / 1024) + " Ko)";
+                } else {
+                    java.io.File f = new java.io.File(getExternalFilesDir(null), "map.html");
+                    java.io.FileOutputStream os = new java.io.FileOutputStream(f);
+                    os.write(data);
+                    os.close();
+                    return "OK : " + f.getAbsolutePath();
+                }
+            } catch (Exception e) {
+                return "Erreur : " + e;
+            }
+        }
+
+        @JavascriptInterface
         public String log() {
             return logText();
         }
@@ -135,7 +162,7 @@ public class MainActivity extends Activity {
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
-        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);   // tuiles de la carte gardées en cache : déjà vues = affichées sans internet
         web.addJavascriptInterface(new Bridge(), "AppNative");
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -148,6 +175,9 @@ public class MainActivity extends Activity {
                 try {
                     if (path.equals("/") || path.equals("/index.html")) {
                         return asset("index.html", "text/html");
+                    }
+                    if (path.equals("/map.html")) {
+                        return asset("map.html", "text/html");
                     }
                     if (path.equals("/leaflet.js")) {
                         return asset("leaflet.js", "application/javascript");
