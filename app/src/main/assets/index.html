@@ -96,6 +96,23 @@ td .chip{min-width:44px;height:28px;font-size:14px}
 .gps.z{color:#8793B0}.gps.z::before{background:#B6BED2}
 #msg{margin:12px 0 40px;color:var(--mu);font-size:12.5px;line-height:1.6}
 @media(max-width:900px){.grid{grid-template-columns:1fr}th:nth-child(4),td:nth-child(4){display:none}table{min-width:560px}}
+
+/* ---------- réglages des arrêts (flèches) ---------- */
+.stpg a{font-size:17px;line-height:30px;text-align:center;text-decoration:none;color:#141B34;cursor:pointer}
+#stp{display:none;position:absolute;top:12px;right:56px;z-index:900;width:252px;max-width:calc(100% - 70px);background:#FFFFFFf5;border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 6px 24px #0002;font-size:12.5px;color:var(--tx)}
+#stp h4{margin:0 0 6px;font-size:13.5px}
+#stp .sm{color:var(--mu);font-size:11.5px}
+#stp .pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(3,42px);gap:4px;justify-content:center;margin:10px 0 8px}
+#stp .pad button{border:0;border-radius:10px;background:var(--panel2);color:var(--tx);font-size:18px;cursor:pointer;touch-action:none;-webkit-user-select:none;user-select:none}
+#stp .pad button:active{background:var(--amber)}
+#stp .pad .c{display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--mu)}
+#stp .row{display:flex;gap:6px;align-items:center;margin:6px 0}
+#stp .row button,#stp .btn{border:0;border-radius:9px;background:var(--panel2);color:var(--tx);font:600 12px Poppins,sans-serif;padding:7px 9px;cursor:pointer}
+#stp .row button.on{background:var(--amber)}
+#stp .btn{width:100%;margin-top:6px}
+#stp .save{background:var(--green);color:#fff}
+#stp textarea{width:100%;height:70px;font:11px monospace;border:1px solid var(--line);border-radius:8px;margin-top:6px}
+#stp details summary{cursor:pointer;margin-top:8px;color:var(--mu)}
 </style>
 </head>
 <body>
@@ -397,6 +414,8 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       if (p.dataset.t0 === undefined) p.dataset.t0 = p.dataset.t || '';
       const m = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(p.dataset.t0);
       if (!m) return;
+      const fx = fixOf(p);                          // arrêt replacé à la main (réglages) : position exacte, sans recollage
+      if (fx) { const q = toXY(fx.lat, fx.lon); p.dataset.t = 'translate(' + q[0].toFixed(2) + ' ' + q[1].toFixed(2) + ')'; return; }
       const pls = (p.dataset.lines || '').split(' ').filter(Boolean);
       const r = (SNAP || (pls.length && pls.every(l => KMZ[l]))) ? snapTo(pls, +m[1], +m[2]) : { x: +m[1], y: +m[2] };
       p.dataset.t = 'translate(' + r.x.toFixed(2) + ' ' + r.y.toFixed(2) + ')';
@@ -791,6 +810,147 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     $('#stop').innerHTML = '<h3>Touchez un arrêt</h3><p>Les lignes qui passent et les bus en ligne apparaissent ici.</p>';
     paint(); if (last) table(last.deps);
   });
+
+  /* ---------- réglages des arrêts : replacer un arrêt avec les flèches, enregistrer dans un fichier ---------- */
+  const FIX_KEY = 'tg-stopfix-v1';
+  let fixDef = {}, fixLoc = {};                      // fixDef : fichier stops.json de l'APK (par défaut) ; fixLoc : corrections faites sur ce téléphone
+  try { fixLoc = JSON.parse(localStorage.getItem(FIX_KEY) || '{}') || {}; } catch (e) { fixLoc = {}; }
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function fixNorm(v) {                              // accepte [lat, lon] ou {lat, lon, n}
+    if (!v) return null;
+    if (Array.isArray(v)) return isFinite(v[0]) && isFinite(v[1]) ? { lat: +v[0], lon: +v[1] } : null;
+    return isFinite(v.lat) && isFinite(v.lon) ? { n: v.n, lat: +v.lat, lon: +v.lon } : null;
+  }
+  function stopKey(p) {                              // nom + position d'origine (TarikGo) : identifiant stable de l'arrêt
+    const m = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(p.dataset.t0 || p.dataset.t || p.getAttribute('transform') || '');
+    return (p.getAttribute('aria-label') || '') + '@' + (m ? (+m[1]).toFixed(1) + ',' + (+m[2]).toFixed(1) : '?');
+  }
+  function isLocked(p) {                             // Gare de Mohammedia et Hopital My Abdellah : on n'y touche pas
+    const n = norm(p.getAttribute('aria-label') || '');
+    return (n.includes('gare') && n.includes('mohammedia')) || (n.includes('hopital') && n.includes('abdellah'));
+  }
+  function fixOf(p) {
+    if (isLocked(p)) return null;
+    const k = stopKey(p);
+    return fixNorm(hasOwn(fixLoc, k) ? fixLoc[k] : fixDef[k]);
+  }
+  const fixCount = () => { const all = Object.assign({}, fixDef, fixLoc); return Object.keys(all).filter(k => fixNorm(all[k])).length; };
+  const fixPersist = () => { try { localStorage.setItem(FIX_KEY, JSON.stringify(fixLoc)); } catch (e) {} };
+  function fixReapply() {                            // replace tous les arrêts d'après les corrections
+    for (const c in rcache) delete rcache[c];
+    for (const c in sacache) delete sacache[c];
+    if (ready) applySnap();
+    liveStop();
+  }
+  (async function loadDefaults() {                   // corrections par défaut livrées dans l'APK (assets/stops.json)
+    try {
+      const r = await fetch('/stops.json?t=' + Date.now()); if (!r.ok) return;
+      const j = await r.json(), st = (j && j.stops) || j || {};
+      Object.keys(st).forEach(k => { if (fixNorm(st[k])) fixDef[k] = st[k]; });
+      fixReapply(); stpRefresh();
+    } catch (e) {}
+  })();
+
+  const stp = document.createElement('div'); stp.id = 'stp';
+  stp.innerHTML = `<h4>Réglages des arrêts</h4>
+    <div id="stpsel"></div>
+    <div class="pad"><span></span><button data-d="u" title="Nord">▲</button><span></span>
+      <button data-d="l" title="Ouest">◀</button><span class="c" id="stpstep"></span><button data-d="r" title="Est">▶</button>
+      <span></span><button data-d="d" title="Sud">▼</button><span></span></div>
+    <div class="row" id="stpsteps"><span class="sm">Pas :</span><button data-s="5">5 m</button><button data-s="20">20 m</button><button data-s="100">100 m</button></div>
+    <div class="sm" id="stpn"></div>
+    <button class="btn save" id="stpsave">💾 Enregistrer les arrêts (fichier)</button>
+    <div class="sm" id="stpmsg"></div>
+    <button class="btn" id="stpreset">↺ Remettre cet arrêt à l'origine</button>
+    <details><summary>Importer / tout annuler</summary>
+      <textarea id="stpta" placeholder="Colle ici le contenu d'un fichier stops-fix.json"></textarea>
+      <button class="btn" id="stpimp">Importer</button>
+      <button class="btn" id="stpall">Annuler toutes mes corrections</button></details>`;
+  $('.mapbox').appendChild(stp);
+  ['click', 'dblclick', 'wheel', 'mousedown', 'touchstart'].forEach(ev => stp.addEventListener(ev, e => e.stopPropagation()));
+  stp.addEventListener('contextmenu', e => e.preventDefault());
+
+  let STEP = 20;
+  const DIRS = { u: [0, 1], d: [0, -1], l: [-1, 0], r: [1, 0] };
+  function stpRefresh() {
+    const p = curStop, el = $('#stpsel');
+    if (!p) el.innerHTML = '<span class="sm">Touchez un arrêt sur la carte, puis déplacez-le avec les flèches.</span>';
+    else if (isLocked(p)) el.innerHTML = '<b>' + esc(p.getAttribute('aria-label') || 'Arrêt') + '</b><br><span class="sm">Arrêt verrouillé : non modifiable.</span>';
+    else { const f = fixOf(p); el.innerHTML = '<b>' + esc(p.getAttribute('aria-label') || 'Arrêt') + '</b><br><span class="sm">' + (f ? f.lat.toFixed(5) + ', ' + f.lon.toFixed(5) + ' · modifié' : 'position d\'origine') + '</span>'; }
+    $('#stpn').textContent = fixCount() + ' arrêt(s) corrigé(s) · enregistré(s) sur ce téléphone';
+    $('#stpstep').textContent = STEP + ' m';
+    stp.querySelectorAll('#stpsteps button').forEach(b => b.classList.toggle('on', +b.dataset.s === STEP));
+  }
+  function nudge(dx, dy) {                           // dx : mètres vers l'est, dy : mètres vers le nord
+    const p = curStop; if (!p || isLocked(p)) return;
+    let lat, lon; const f = fixOf(p);
+    if (f) { lat = f.lat; lon = f.lon; }
+    else { const m = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)/.exec(p.dataset.t || p.dataset.t0 || ''); if (!m) return; const ll = toLL(+m[1], +m[2]); lat = ll[0]; lon = ll[1]; }
+    lat += dy / 111320; lon += dx / (111320 * Math.cos(lat * Math.PI / 180));
+    fixLoc[stopKey(p)] = { n: p.getAttribute('aria-label') || '', lat: +lat.toFixed(6), lon: +lon.toFixed(6) };
+    fixPersist();
+    const q = toXY(lat, lon); p.dataset.t = 'translate(' + q[0].toFixed(2) + ' ' + q[1].toFixed(2) + ')';
+    for (const c in rcache) delete rcache[c];
+    for (const c in sacache) delete sacache[c];
+    rescale(true); liveStop(); stpRefresh();
+  }
+  let repT = null, repI = null;
+  const stopRep = () => { clearTimeout(repT); clearInterval(repI); repT = repI = null; };
+  stp.querySelector('.pad').addEventListener('pointerdown', e => {   // maintenir une flèche = déplacement continu
+    const b = e.target.closest('button[data-d]'); if (!b) return;
+    e.preventDefault(); stopRep();
+    const go = () => nudge(DIRS[b.dataset.d][0] * STEP, DIRS[b.dataset.d][1] * STEP);
+    go(); repT = setTimeout(() => { repI = setInterval(go, 110); }, 400);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => stp.querySelector('.pad').addEventListener(ev, stopRep));
+  $('#stpsteps').addEventListener('click', e => { const b = e.target.closest('button[data-s]'); if (!b) return; STEP = +b.dataset.s; stpRefresh(); });
+  $('#stpreset').addEventListener('click', () => {
+    const p = curStop; if (!p || isLocked(p)) return;
+    fixLoc[stopKey(p)] = null; fixPersist(); fixReapply(); stpRefresh();
+  });
+  function fixDoc() {
+    const all = Object.assign({}, fixDef, fixLoc), stops = {};
+    Object.keys(all).forEach(k => { const v = fixNorm(all[k]); if (v) stops[k] = { n: v.n || k.split('@')[0], lat: +v.lat.toFixed(6), lon: +v.lon.toFixed(6) }; });
+    return JSON.stringify({ version: 1, saved: new Date().toISOString(), stops }, null, 1);
+  }
+  $('#stpsave').addEventListener('click', () => {
+    fixPersist();
+    const txt = fixDoc(), r = $('#stpmsg');
+    if (window.AppNative && AppNative.saveFile) { r.textContent = AppNative.saveFile('stops-fix.json', 'application/json', txt); return; }
+    try {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' })); a.download = 'stops-fix.json';
+      document.body.appendChild(a); a.click(); a.remove(); r.textContent = 'Fichier stops-fix.json téléchargé.';
+    } catch (e) { r.textContent = 'Erreur : ' + e.message; }
+  });
+  $('#stpimp').addEventListener('click', () => {
+    const r = $('#stpmsg');
+    try {
+      const j = JSON.parse($('#stpta').value), st = (j && j.stops) || j || {}; let n = 0;
+      Object.keys(st).forEach(k => { if (fixNorm(st[k])) { fixLoc[k] = st[k]; n++; } });
+      fixPersist(); fixReapply(); stpRefresh(); r.textContent = n + ' arrêt(s) importé(s).';
+    } catch (e) { r.textContent = 'Fichier invalide : ' + e.message; }
+  });
+  let allArm = false;
+  $('#stpall').addEventListener('click', e => {      // deux touches pour confirmer (pas de boîte de dialogue dans l'appli)
+    const b = e.currentTarget;
+    if (!allArm) { allArm = true; b.textContent = 'Toucher encore pour confirmer'; setTimeout(() => { allArm = false; b.textContent = 'Annuler toutes mes corrections'; }, 4000); return; }
+    allArm = false; b.textContent = 'Annuler toutes mes corrections';
+    fixLoc = {}; fixPersist(); fixReapply(); stpRefresh();
+  });
+  const Gear = L.Control.extend({
+    options: { position: 'topright' },
+    onAdd() {
+      const d = L.DomUtil.create('div', 'leaflet-bar leaflet-control stpg'), a = L.DomUtil.create('a', '', d);
+      a.href = '#'; a.title = 'Réglages des arrêts'; a.setAttribute('role', 'button'); a.textContent = '⚙';
+      L.DomEvent.disableClickPropagation(d);
+      L.DomEvent.on(a, 'click', ev => { L.DomEvent.preventDefault(ev); stp.style.display = stp.style.display === 'block' ? 'none' : 'block'; stpRefresh(); });
+      return d;
+    }
+  });
+  new Gear().addTo(lm);                              // ajouté après + / − : il apparaît juste en dessous
+  map.addEventListener('click', () => setTimeout(stpRefresh, 0));
+  $('#stop').addEventListener('click', () => setTimeout(stpRefresh, 0));
+  stpRefresh();
 
   /* ---------- boucle ---------- */
   function status(cls, txt) { const s = $('#st'); s.className = cls; s.lastElementChild.textContent = txt; }

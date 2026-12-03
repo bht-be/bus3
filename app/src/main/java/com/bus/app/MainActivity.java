@@ -186,6 +186,9 @@ public class MainActivity extends Activity {
                     if (path.equals("/map.html")) {
                         return asset("map.html", "text/html");
                     }
+                    if (path.equals("/stops.json")) {
+                        return asset("stops.json", "application/json");
+                    }
                     if (path.equals("/routes.json")) {
                         return asset("routes.json", "application/json");
                     }
