@@ -130,7 +130,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     u => 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u)
   ];
   const META = {
-    L1: ['Mosquée Al Fath', 'Gare Mohammedia'], L2: ['Bouznika', 'Gare Mohammedia'], L3: ['Bouznika', 'Gare Mohammedia'],
+    L1: ['Mosquée Al Fath', 'Hopital My Abdellah'], L2: ['Bouznika', 'Gare Mohammedia'], L3: ['Bouznika', 'Gare Mohammedia'],
     L4: ['Benslimane Felline', 'Cherrat'], L5: ['Souk Had Frid', 'Ain Tizgha'], L6: ['Commune Benslimane', 'Fedalat'],
     L7: ['Oasis', 'Nejmat Benslimane'], L99: ['Commune Benslimane', 'Pont Blondin']
   };
@@ -214,6 +214,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     throw new Error(errs.join(' | '));
   }
 
+  function fixTo(l, to) { return l === 'L1' && /gare\s*mohammedia/i.test(to) ? 'Hopital My Abdellah' : to; }
   function parse(doc) {
     const m = doc.querySelector('#map');
     const out = { m, buses: [], deps: [] };
@@ -227,7 +228,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       const ch = d.querySelector('.chip');
       if (!ch) return;
       const t = (d.querySelector('.t') || {}).textContent || '';
-      out.deps.push({ l: ch.textContent.trim(), to: ((d.querySelector('.to') || {}).textContent || '').trim(), t: t.trim(),
+      out.deps.push({ l: ch.textContent.trim(), to: fixTo(ch.textContent.trim(), ((d.querySelector('.to') || {}).textContent || '').trim()), t: t.trim(),
         m: /approche/i.test(t) ? 0 : +((/(\d+)\s*min/.exec(t) || [, 999])[1]) });
     });
     return out;
@@ -250,9 +251,30 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     map.appendChild(layer); map.appendChild(ov);
     ready = true;
     map.querySelectorAll('.pl').forEach(p => { p.dataset.t = p.getAttribute('transform'); });
+    try { renameL1(); } catch (e) {}
     rescale(true);
     snapRoutes(false);
     calibrate();
+  }
+
+
+  /* ---------- L01 (= L1) : renommage des arrêts côté Mohammedia ----------
+     - dernier arrêt (nommé « Gare Mohammedia » par TarikGo)  -> « Hopital My Abdellah »
+     - arrêt juste en face de la gare (position du fichier KMZ) -> « Gare de Mohammedia » */
+  const GARE_LL = [33.6957979, -7.3879565];
+  function renameL1() {
+    const pls = [...map.querySelectorAll('.pl')].filter(p => (p.dataset.lines || '').split(' ').includes('L1'));
+    const nm = p => p.getAttribute('aria-label') || '';
+    const isG = p => { const n = norm(nm(p)); return n.includes('gare') && n.includes('mohammedia'); };
+    const setN = (p, v) => { p.setAttribute('aria-label', v); const t = p.querySelector('title'); if (t) t.textContent = v; };
+    const term = pls.filter(isG), rest = pls.filter(p => !isG(p));
+    const [gx, gy] = toXY(GARE_LL[0], GARE_LL[1]);
+    let best = null, bd = Infinity;
+    rest.forEach(p => { const m = PLRE.exec(p.dataset.t || p.getAttribute('transform') || ''); if (!m) return;
+      const d = Math.hypot(+m[1] - gx, +m[2] - gy); if (d < bd) { bd = d; best = p; } });
+    term.forEach(p => setN(p, 'Hopital My Abdellah'));
+    if (best && bd < 15) setN(best, 'Gare de Mohammedia');       // 15 unités SVG ≈ 700 m max
+    window.__renameL1 = { terminus: term.length, gareDist: best ? +bd.toFixed(1) : null, gareOld: best ? best._old : null };
   }
 
   const route = {};
