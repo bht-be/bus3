@@ -61,22 +61,27 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String saveMap(String html) {          // exporte la carte dans Téléchargements/map.html
+        public String saveMap(String html) {
+            return saveFile("map.html", "text/html", html);
+        }
+
+        @JavascriptInterface
+        public String saveFile(String name, String mime, String content) {   // écrit dans Téléchargements
             try {
-                byte[] data = html.getBytes("UTF-8");
+                byte[] data = content.getBytes("UTF-8");
                 if (android.os.Build.VERSION.SDK_INT >= 29) {
                     android.content.ContentValues v = new android.content.ContentValues();
-                    v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "map.html");
-                    v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/html");
+                    v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                    v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
                     v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
                     Uri uri = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                     if (uri == null) return "Erreur : impossible de créer le fichier";
                     java.io.OutputStream os = getContentResolver().openOutputStream(uri);
                     os.write(data);
                     os.close();
-                    return "OK : Téléchargements/map.html (" + (data.length / 1024) + " Ko)";
+                    return "OK : Téléchargements/" + name + " (" + (data.length / 1024) + " Ko)";
                 } else {
-                    java.io.File f = new java.io.File(getExternalFilesDir(null), "map.html");
+                    java.io.File f = new java.io.File(getExternalFilesDir(null), name);
                     java.io.FileOutputStream os = new java.io.FileOutputStream(f);
                     os.write(data);
                     os.close();
@@ -178,6 +183,9 @@ public class MainActivity extends Activity {
                     }
                     if (path.equals("/map.html")) {
                         return asset("map.html", "text/html");
+                    }
+                    if (path.equals("/routes.json")) {
+                        return asset("routes.json", "application/json");
                     }
                     if (path.equals("/leaflet.js")) {
                         return asset("leaflet.js", "application/javascript");
