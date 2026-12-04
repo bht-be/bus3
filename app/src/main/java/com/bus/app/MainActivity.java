@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
@@ -36,6 +37,30 @@ public class MainActivity extends Activity {
 
     private static final String HOST = "app.local";
     private static final String SITE = "https://tarikgo.somayar.com/";
+
+    /** WebView qui ne se met pas en pause quand l'appli passe en arrière-plan (sinon timers/animations de la page s'arrêtent). */
+    private static class KeepWebView extends WebView {
+        KeepWebView(android.content.Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(View.VISIBLE);
+        }
+    }
+
+    /** Injecté dans la page source : requestAnimationFrame continue (via timer) même sans écran, et la page se croit toujours visible. */
+    private static final String KEEP_JS = "(function(){try{if(window.__keep)return;window.__keep=1;"
+            + "var raf=window.requestAnimationFrame.bind(window),caf=window.cancelAnimationFrame.bind(window),m={};"
+            + "window.requestAnimationFrame=function(f){var done=false,i1,i2;"
+            + "function run(t){if(done)return;done=true;caf(i1);clearTimeout(i2);delete m[i1];f(t||performance.now());}"
+            + "i1=raf(run);i2=setTimeout(run,50);m[i1]=function(){done=true;clearTimeout(i2);};return i1;};"
+            + "window.cancelAnimationFrame=function(i){caf(i);if(m[i]){m[i]();delete m[i];}};"
+            + "try{Object.defineProperty(document,'hidden',{get:function(){return false;},configurable:true});"
+            + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';},configurable:true});}catch(e){}"
+            + "document.addEventListener('visibilitychange',function(e){e.stopImmediatePropagation();},true);"
+            + "}catch(e){}})();";
 
     private WebView web, src;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -159,7 +184,7 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(Color.parseColor("#F4F6FB"));
 
         // --- WebView source (caché sous la page) ---
-        src = new WebView(this);
+        src = new KeepWebView(this);
         src.setAlpha(0f);                          // la page source ne doit JAMAIS être visible (ni en clignotement)
         src.setBackgroundColor(Color.TRANSPARENT);
         WebSettings ss = src.getSettings();
@@ -169,7 +194,13 @@ public class MainActivity extends Activity {
         ss.setLoadWithOverviewMode(true);
         src.setWebViewClient(new WebViewClient() {
             @Override
+            public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                v.evaluateJavascript(KEEP_JS, null);
+            }
+
+            @Override
             public void onPageFinished(WebView v, String url) {
+                v.evaluateJavascript(KEEP_JS, null);
                 log("source chargée: " + url);
             }
 
@@ -197,7 +228,7 @@ public class MainActivity extends Activity {
         root.addView(src, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // --- WebView affichée ---
-        web = new WebView(this);
+        web = new KeepWebView(this);
         web.setBackgroundColor(Color.parseColor("#F4F6FB"));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -330,7 +361,15 @@ public class MainActivity extends Activity {
         }
         if (src != null) {
             src.onResume();
+            src.resumeTimers();
         }
+        handler.removeCallbacks(pump);
+        handler.post(pump);   // lecture immédiate des positions au retour dans l'appli
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();   // volontairement pas de web.onPause()/src.onPause() : les bus continuent d'avancer en arrière-plan
     }
 
     private final Runnable pump = new Runnable() {

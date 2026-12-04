@@ -554,20 +554,17 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       try { localStorage.setItem(CAL_KEY, JSON.stringify(calCache)); } catch (e) {}
     }
   }
-  function rawSpeed(b) {                             // km/h d'après les positions reçues sur ~60 s (sauts GPS ignorés)
-    const h = b.hist || [], now = Date.now();
-    if (!h.length) return null;
-    if (h.length < 2) return now - h[0].t > 30000 ? 0 : null;
-    const k = kOf(b.l), t0 = h[0].t, t1 = h[h.length - 1].t;
-    if (t1 - t0 < 6000) return null;
-    let d = 0;
-    for (let i = 1; i < h.length; i++) {
-      const seg = Math.hypot(h[i].x - h[i - 1].x, h[i].y - h[i - 1].y) * k, dt = (h[i].t - h[i - 1].t) / 1000;
-      if (dt > 0 && seg / dt * 3.6 > 90) continue;
-      d += seg;
-    }
-    const T = (now - t1 > 20000 ? now - t0 : t1 - t0) / 1000;      // plus aucune position nouvelle depuis 20 s : la vitesse retombe
-    return d / T * 3.6;
+  function rawSpeed(b) {                             // km/h réels : déplacement net le long de la route sur ~30 s (un échantillon à chaque lecture)
+    const h = b.hist || [];
+    if (h.length < 3) return null;
+    const last = h[h.length - 1];
+    let first = null;
+    for (let i = 0; i < h.length - 1; i++) if (last.t - h[i].t <= 30000) { first = h[i]; break; }
+    if (!first || last.t - first.t < 14000) return null;      // pas encore assez de recul : on n'invente rien
+    const T = (last.t - first.t) / 1000, k = kOf(b.l);
+    const d = (first.s !== null && last.s !== null) ? Math.abs(last.s - first.s) * k : Math.hypot(last.x - first.x, last.y - first.y) * k;
+    if (d < 6) return 0;                                       // moins de 6 m : bus à l'arrêt (bruit de position)
+    return Math.min(75, d / T * 3.6);                          // plafond réaliste pour un bus urbain
   }
   const speedOf = b => (b.v === undefined ? null : b.v);
   const lineAvg = l => { const v = buses.filter(b => b.l === l && !b.off && b.v >= 6).map(b => b.v); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : 0; };
@@ -623,6 +620,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     }
     return fwd ? dcache[l].f : dcache[l].b;
   }
+  const etaMem = {};
   function approachHTML(p) {
     const ls = (p.dataset.lines || '').split(' ').filter(Boolean);
     const m = PLRE.exec(p.dataset.t || p.dataset.t0 || '');
@@ -642,8 +640,16 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       const lo = Math.min(st.s, bp.s), hi = Math.max(st.s, bp.s);
       const nst = stopArcs(b.l).filter(q => q.s > lo + 0.15 && q.s < hi - 0.15).length;      // arrêts intermédiaires
       const moving = v !== null && v >= 6, avg = lineAvg(b.l);
-      const vEff = moving ? (avg ? .7 * v + .3 * avg : v) : (avg || 18);                       // bus à l'arrêt/inconnu : vitesse moyenne de la ligne
-      const eta = km / vEff * 60 + nst * 0.25;                                                 // + ~15 s par arrêt intermédiaire
+      const vEff0 = moving ? (avg ? .7 * v + .3 * avg : v) : (avg || 18);                      // bus à l'arrêt/inconnu : vitesse moyenne de la ligne
+      const vEff = Math.min(45, Math.max(12, vEff0));                                          // vitesse commerciale réaliste en ville
+      const raw = km / vEff * 60 + nst * 0.25;                                                 // + ~15 s par arrêt intermédiaire
+      const ek = (p.getAttribute('aria-label') || '') + '|' + b.l + '|' + (b.id || b.n), nowT = Date.now(), pe = etaMem[ek];
+      let eta = raw;
+      if (pe && nowT - pe.t < 20000) {                                                         // lissage : l'attente ne remonte pas en dents de scie
+        const expect = pe.eta - (nowT - pe.t) / 60000;
+        eta = Math.abs(raw - expect) < 3 ? .6 * expect + .4 * raw : raw;
+      }
+      etaMem[ek] = { eta, t: nowT };
       rows.push({ eta, html: rowHTML(b, eta, km, v, dirOf(b.l, fwd), moving ? '' : 'estimation') });
     });
     rows.sort((x, y) => x.eta - y.eta);
@@ -714,7 +720,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       old.forEach((o, i) => { if (used.has(i) || o.l !== n.l || (n.id && o.id && n.id !== o.id)) return; const d = (o.x - n.x) ** 2 + (o.y - n.y) ** 2; if (d < bd) { bd = d; bi = i; } });
       let b;
       if (bi >= 0) {
-        used.add(bi); b = old[bi]; b.off = false;
+        used.add(bi); b = old[bi]; b.off = false; if (n.id) b.id = n.id;
         if (bd > 1) { b.h = Math.atan2(n.y - b.y, n.x - b.x) * 180 / Math.PI; b.sure = true; }
         b.x = n.x; b.y = n.y;
       } else {
@@ -730,10 +736,13 @@ td .chip{min-width:44px;height:28px;font-size:14px}
       }
       buses.push(b);
       const now = Date.now(), lh = b.hist && b.hist[b.hist.length - 1];
-      if (!b.hist) b.hist = [];
-      if (!lh || lh.x !== b.x || lh.y !== b.y) b.hist.push({ t: now, x: b.x, y: b.y });
-      while (b.hist.length > 1 && now - b.hist[0].t > 60000) b.hist.shift();
-      const rv = rawSpeed(b); if (rv !== null) b.v = b.v === undefined ? rv : .6 * b.v + .4 * rv;
+      if (!b.hist || (lh && now - lh.t > 12000)) b.hist = [];          // lectures interrompues : on repart d'une fenêtre propre
+      let sArc = null;
+      if (b.l) { const R = routeOf(b.l); if (R) { const a = arcPos(R, b.x, b.y); if (a.d < MAXSNAP * 2) sArc = a.s; } }
+      b.hist.push({ t: now, x: b.x, y: b.y, s: sArc });
+      while (b.hist.length > 1 && now - b.hist[0].t > 45000) b.hist.shift();
+      const rv = rawSpeed(b);
+      if (rv !== null) { b.v = b.v === undefined ? rv : (rv === 0 ? (b.v < 3 ? 0 : .5 * b.v) : .5 * b.v + .5 * rv); }
     });
     old.forEach((o, i) => {                  // bus disparu du flux GPS : il reste en gris à sa dernière position (30 min)
       if (used.has(i)) return;
@@ -783,9 +792,33 @@ td .chip{min-width:44px;height:28px;font-size:14px}
     $('#count').textContent = on + ' bus en ligne' + (offn ? ', ' + offn + ' hors service' : '');
   }
 
+  /* ---------- minutes de TarikGo : compte à rebours logique (jamais figé, jamais en dents de scie) ---------- */
+  const depClk = {};
+  function adjustDeps(deps) {
+    const now = Date.now(), by = {};
+    deps.forEach(d => { (by[d.l + '|' + d.to] = by[d.l + '|' + d.to] || []).push(d); });
+    Object.keys(by).forEach(key => {
+      by[key].sort((a, b) => a.m - b.m).forEach((d, i) => {
+        const k = key + '|' + i;
+        if (d.m <= 0 || d.m >= 999) { delete depClk[k]; return; }            // « approche » ou inconnu : tel quel
+        let c = depClk[k];
+        if (!c) c = depClk[k] = { seen: d.m, val: d.m, t: now };
+        else if (d.m !== c.seen) {                                           // TarikGo a bougé : il est vivant
+          c.t = now;
+          if (d.m < c.val || d.m >= c.val + 2) c.val = d.m;                  // baisse normale, ou vrai retard (≥ 2 min) : on suit ; remontée de 1 min = bruit : ignorée
+          c.seen = d.m;
+        }
+        const extra = Math.min(3, Math.max(0, Math.floor((now - c.t - 30000) / 60000)));   // TarikGo figé > 1 min 30 : on continue de descendre (3 min max)
+        const shown = Math.max(1, c.val - extra);
+        if (shown !== d.m) { d.t = d.t.replace(/\d+\s*min/i, shown + ' min'); d.m = shown; }
+      });
+    });
+    return deps;
+  }
+
   /* ---------- tableau L1 -> L7 ---------- */
   function table(deps) {
-    deps = deps.filter(x => !HIDE.includes(x.l));
+    deps = adjustDeps(deps.map(x => Object.assign({}, x)).filter(x => !HIDE.includes(x.l)));
     const rows = new Map();
     Object.entries(META).forEach(([c, m]) => rows.set(c, { c, ends: `${m[0]} ⇄ ${m[1]}`, d: [] }));
     deps.forEach(d => { if (!rows.has(d.l)) rows.set(d.l, { c: d.l, ends: 'Vers ' + d.to, d: [] }); rows.get(d.l).d.push(d); });
@@ -1129,7 +1162,7 @@ td .chip{min-width:44px;height:28px;font-size:14px}
   setInterval(() => {
     const p = $('#dbg');
     if (p.style.display === 'none' || !window.AppNative) return;
-    p.textContent = AppNative.log() + '\n--\nflux: ' + (feed ? JSON.stringify({ bus: feed.buses && feed.buses.length, departs: feed.deps && feed.deps.length, err: feed.err, carte: !!feed.map, t: feed.t, attrsBus: feed.battrs, busAvecNumero: feed.bids, textesBus: feed.bnum, busHtml: feed.bhtml }) : 'aucun');
+    p.textContent = AppNative.log() + '\n--\nflux: ' + (feed ? JSON.stringify({ bus: feed.buses && feed.buses.length, departs: feed.deps && feed.deps.length, err: feed.err, carte: !!feed.map, t: feed.t, attrsBus: feed.battrs, busAvecNumero: feed.bids, textesBus: feed.bnum, sonde: feed.probe, busHtml: feed.bhtml }) : 'aucun');
   }, 1000);
   async function tick() {
     try {
