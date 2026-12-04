@@ -95,6 +95,39 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String saveStops(String content) {   // écrit TOUJOURS le même fichier Téléchargements/stops-fix.json (remplacé, pas de doublons)
+            final String name = "stops-fix.json";
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    Uri base = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    Uri uri = null;
+                    android.database.Cursor c = getContentResolver().query(base,
+                            new String[]{android.provider.MediaStore.MediaColumns._ID},
+                            android.provider.MediaStore.MediaColumns.DISPLAY_NAME + "=?", new String[]{name}, null);
+                    if (c != null) {
+                        if (c.moveToFirst()) {
+                            uri = android.content.ContentUris.withAppendedId(base, c.getLong(0));
+                        }
+                        c.close();
+                    }
+                    if (uri != null) {
+                        try {
+                            java.io.OutputStream os = getContentResolver().openOutputStream(uri, "wt");
+                            os.write(content.getBytes("UTF-8"));
+                            os.close();
+                            return "Téléchargements/" + name;
+                        } catch (Exception ignore) {
+                            // fichier créé par une autre installation : on en crée un nouveau ci-dessous
+                        }
+                    }
+                }
+                return saveFile(name, "application/json", content);
+            } catch (Exception e) {
+                return "Erreur : " + e;
+            }
+        }
+
+        @JavascriptInterface
         public String log() {
             return logText();
         }
@@ -171,6 +204,19 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);   // tuiles de la carte gardées en cache : déjà vues = affichées sans internet
         web.addJavascriptInterface(new Bridge(), "AppNative");
+        web.setWebChromeClient(new WebChromeClient() {   // mode GPS : la page demande la position, on demande l'autorisation Android une seule fois
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
+                if (Build.VERSION.SDK_INT < 23 || checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == android.content.pm.PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission("android.permission.ACCESS_COARSE_LOCATION") == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    cb.invoke(origin, true, false);
+                    return;
+                }
+                geoCb = cb;
+                geoOrigin = origin;
+                requestPermissions(new String[]{"android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"}, 9);
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -223,6 +269,24 @@ public class MainActivity extends Activity {
         web.loadUrl("https://" + HOST + "/");
         handler.postDelayed(pump, 3000);
         startTracking();
+    }
+
+    private android.webkit.GeolocationPermissions.Callback geoCb;
+    private String geoOrigin;
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 9 && geoCb != null) {
+            boolean ok = false;
+            for (int g : grantResults) {
+                if (g == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    ok = true;
+                }
+            }
+            geoCb.invoke(geoOrigin, ok, false);
+            geoCb = null;
+        }
     }
 
     /** Suivi en arrière-plan : service au premier plan + autorisations (notification, pas d'économie d'énergie). */
