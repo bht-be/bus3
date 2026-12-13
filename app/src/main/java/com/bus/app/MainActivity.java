@@ -174,6 +174,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Premium light system chrome to match the BUS 3.0 interface.
+        getWindow().setStatusBarColor(Color.parseColor("#FFFFFF"));
+        getWindow().setNavigationBarColor(Color.parseColor("#FFFFFF"));
+        if (Build.VERSION.SDK_INT >= 23) {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
         try {
             extractJs = readAsset("extract.js");
         } catch (Exception e) {

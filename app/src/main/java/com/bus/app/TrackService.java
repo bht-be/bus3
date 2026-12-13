@@ -50,7 +50,7 @@ public class TrackService extends Service {
 
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CH) : new Notification.Builder(this);
         b.setContentTitle("Bus")
-                .setContentText("Suivi des bus actif en arrière-plan")
+                .setContentText("Suivi des bus actif")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setContentIntent(pi)
                 .setOngoing(true)
