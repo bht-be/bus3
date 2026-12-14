@@ -19,11 +19,16 @@
       var tx = g.querySelector('.bus-l') || g.querySelector('text');
       var lbl = tx ? tx.textContent.trim() : 'x';
       var c = g.querySelector('circle');
+      var h = null;                                // angle de la flèche dessinée par TarikGo, s'il y en a une
+      [].forEach.call(g.querySelectorAll('*'), function (e) {
+        var r = /rotate\(\s*(-?[\d.]+)/.exec((e.getAttribute('transform') || '') + ' ' + (e.getAttribute('style') || ''));
+        if (r && h === null) h = +r[1];
+      });
       var at = {};
       [].forEach.call(g.attributes, function (a) { if (a.name !== 'style' && a.name !== 'transform' && a.name !== 'class' && a.name !== 'data-l') at[a.name] = a.value; });
       var id = g.__aid || findId(g, at);
       if (id && !g.__aid && /\d{4,}/.test(id)) g.__aid = id;
-      return { l: lbl ? (g.getAttribute('data-l') || '') : '', id: String(id), at: at, x: +t[1], y: +t[2], fill: c ? c.getAttribute('fill') : null };
+      return { l: lbl ? (g.getAttribute('data-l') || '') : '', id: String(id), at: at, x: +t[1], y: +t[2], h: h, fill: c ? c.getAttribute('fill') : null };
     }).filter(Boolean);
     var deps = [].map.call(document.querySelectorAll('#deps .dep'), function (d) {
       var ch = d.querySelector('.chip');

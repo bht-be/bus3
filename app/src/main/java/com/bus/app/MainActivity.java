@@ -83,6 +83,19 @@ public class MainActivity extends Activity {
 
     public class Bridge {
         @JavascriptInterface
+        public void notifyUser(String title, String text) {
+            android.app.NotificationManager nm = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            android.app.Notification.Builder b;
+            if (Build.VERSION.SDK_INT >= 26) {
+                nm.createNotificationChannel(new android.app.NotificationChannel("alerts", "Alertes bus", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+                b = new android.app.Notification.Builder(MainActivity.this, "alerts");
+            } else {
+                b = new android.app.Notification.Builder(MainActivity.this);
+            }
+            nm.notify(title.hashCode(), b.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle(title).setContentText(text).build());
+        }
+
+        @JavascriptInterface
         public void mapOk() {
             needMap = false;
         }
@@ -174,12 +187,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        // Premium light system chrome to match the BUS 3.0 interface.
-        getWindow().setStatusBarColor(Color.parseColor("#FFFFFF"));
-        getWindow().setNavigationBarColor(Color.parseColor("#FFFFFF"));
-        if (Build.VERSION.SDK_INT >= 23) {
-            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        }
         try {
             extractJs = readAsset("extract.js");
         } catch (Exception e) {
@@ -274,6 +281,9 @@ public class MainActivity extends Activity {
                     }
                     if (path.equals("/routes.json")) {
                         return asset("routes.json", "application/json");
+                    }
+                    if (path.startsWith("/fb") && path.endsWith(".js")) {
+                        return asset(path.substring(1), "application/javascript");
                     }
                     if (path.equals("/leaflet.js")) {
                         return asset("leaflet.js", "application/javascript");
